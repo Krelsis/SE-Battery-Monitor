@@ -36,11 +36,20 @@ is not available.
 - Add `[AutoRecharge]` to the ship grid name and `[AutoDischarge]` to the base grid name for
   docking automation.
 
-## Limits
+## Scope and limits
 
-Only SE2 electricity resource containers are currently scanned. The SE1 FluidBattery integration
-used custom reactor properties from an SE1 mod and has no verified SE2 API equivalent. The plugin
-has compile validation only and has not yet been tested in a live game session.
+The plugin is standalone and currently monitors Space Engineers 2's built-in electricity
+batteries. It does not detect or provide special-case support for other mods or battery types.
+It has compile validation only and has not yet been tested in a live game session.
+
+Third-party battery support is a future proposal, not an implemented feature. The intended
+direction is an opt-in registration API where a battery mod registers its block/component type,
+declares which standard battery values and operations it supports, and supplies typed callbacks
+for anything the standard SE2 APIs cannot provide. The monitor would consume a shared battery
+contract instead of scanning for mods or adding mod-specific code. An optional `[TPBattery]`
+marker may identify blocks that require such a provider; a compatible registration would still
+be required. The API and marker behavior remain to be designed if a concrete integration is
+needed.
 
 Plugin logs are in `%APPDATA%\SpaceEngineers2\BatteryMonitor\`; game logs are in
 `%APPDATA%\SpaceEngineers2\Temp\Logs\`.

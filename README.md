@@ -64,16 +64,38 @@ grid names, or LCD surface names as noted below. Responsibility groups use
 - **Battery status names:** Battery names receive a `[BatteryMonitorStatus:NN%]` suffix that is
   refreshed during each scan.
 
-## Port limitations
+## Scope and limitations
 
 - This is a plugin, not an SE1 Programmable Block script. There is no PB screen; use LCD
   surfaces for reports. SE1 Custom Data tags are not read.
-- The SE1 FluidBattery support queried custom terminal properties on a reactor from an SE1 mod.
-  That interface has no verified equivalent in the SE2 APIs targeted here. This port currently
-  scans SE2 electricity resource containers only; fluid-battery/mod support is not included.
+- Battery monitoring currently targets Space Engineers 2's built-in electricity batteries.
+  The plugin is standalone: it does not detect, depend on, or contain special-case support for
+  other mods or battery types.
 - Grid scans and updates run on the game thread. The plugin logs scans that exceed its
   approximately 8 ms work budget. Test in a backed-up world before relying on automatic controls.
 - The plugin has been compile-validated, but not yet tested in a live game session.
+
+## Future third-party battery integration (proposal only)
+
+The current plugin will remain standalone and support the game's built-in batteries. If other
+battery types appear in the future, compatibility should be opt-in and provided by their authors,
+not added through mod discovery or plugin-specific knowledge of each mod.
+
+The proposed approach is to expose a documented registration API that lets a third-party mod
+register a provider for its battery block/component type. A registration would describe which
+standard battery values and operations the block supports (such as stored energy, capacity,
+input/output rates, and charge mode), and provide typed callbacks for values or operations that
+cannot be obtained through the normal SE2 battery APIs. Where standard APIs already provide all
+required data, the provider could declare that mapping without custom callbacks. The monitor
+would consume the common battery contract, without knowing which mod supplied it.
+
+An optional `[TPBattery]` marker could identify blocks that expect a registered third-party
+provider. It would be only a marker, not a way to discover or interrogate mods. A block should be
+included only when a compatible provider is registered; if its values are already available
+through standard APIs, the provider can normalize the marker away while preserving unrelated
+display and behavior tags. The exact API, registration lifecycle, and marker behavior remain to
+be designed if a real integration need arises. No third-party registration or `[TPBattery]`
+handling is implemented today.
 
 ## Logs and dependencies
 
