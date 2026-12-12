@@ -1,12 +1,13 @@
 # SE2BatteryMonitor
 
-Space Engineers 2 prototype plugin for monitoring electrical batteries and managing tagged
-grids/devices. This is not an SE1 Programmable Block script.
+Space Engineers 2 Playtest prototype plugin for monitoring electrical batteries and managing
+tagged grids/devices. This is not an SE1 Programmable Block script.
 
 ## Run
 
-Unzip the release package, then double-click `launch.cmd` to find Space Engineers 2 through Steam
-and launch it with the plugin. Back up important saves before testing prototype plugins.
+Unzip the Playtest release package, then double-click `launch.cmd` to find Space Engineers 2
+Playtest through Steam and launch it with the plugin. Back up important saves before testing
+prototype plugins.
 
 The plugin creates `battery-monitor.json` beside its DLL:
 
@@ -57,9 +58,12 @@ is not available.
 
 ## Scope and limits
 
-The plugin is standalone and currently monitors Space Engineers 2's built-in electricity
+The plugin is standalone and currently monitors Space Engineers 2 Playtest's built-in electricity
 batteries. It does not detect or provide special-case support for other mods or battery types.
 It has compile validation only and has not yet been tested in a live game session.
+
+Battery automation requires the plugin to run in the authoritative host or dedicated-server
+process. Loading it only on a client joined to someone else's session cannot change server state.
 
 Third-party battery support is a future proposal, not an implemented feature. The intended
 direction is an opt-in registration API where a battery mod registers its block/component type,

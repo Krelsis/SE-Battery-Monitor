@@ -3,8 +3,8 @@
 #   run-game.ps1            build, deploy, launch
 #   run-game.ps1 -NoLaunch  build + deploy only (then start the game yourself, e.g. from Steam)
 #   run-game.ps1 -NoBuild   deploy + launch the last build
-# Game folder: the retail Steam install - this machine's Game2Dir.local.props, else found through
-# Steam by tools\find-game.ps1 (then remembered in Game2Dir.local.props).
+# Game folder: the Space Engineers 2 Playtest Steam install - this machine's
+# PlaytestGame2Dir.local.props, else found through Steam by tools\find-game.ps1.
 param([switch]$NoBuild, [switch]$NoLaunch)
 $ErrorActionPreference = "Stop"
 
@@ -13,7 +13,7 @@ $name = "SE2BatteryMonitor"
 $deployDir = Join-Path $repo "bin\Deploy"
 $deployed = Join-Path $deployDir "$name.dll"
 
-$localProps = Join-Path $repo "Game2Dir.local.props"
+$localProps = Join-Path $repo "PlaytestGame2Dir.local.props"
 
 function Resolve-GameDir {
     # 1. this machine's remembered path, 2. find it through Steam.
@@ -22,11 +22,11 @@ function Resolve-GameDir {
         if ($m.Success -and (Test-Path (Join-Path $m.Groups[1].Value "Game2.Simulation.dll"))) { return $m.Groups[1].Value }
     }
     $line = & (Join-Path $repo "tools\find-game.ps1") | Select-Object -First 1
-    if ($line -notmatch '^Steam\|') { throw "$line" }
+    if ($line -notmatch '^Playtest\|') { throw "$line" }
     $dir = ($line -split '\|')[1]
     $xml = "<Project><PropertyGroup><Game2Dir>$dir</Game2Dir></PropertyGroup></Project>"
     [IO.File]::WriteAllText($localProps, $xml, [Text.UTF8Encoding]::new($false))
-    Write-Host "Found Space Engineers 2 at $dir (saved to Game2Dir.local.props)"
+    Write-Host "Found Space Engineers 2 Playtest at $dir (saved to PlaytestGame2Dir.local.props)"
     return $dir
 }
 

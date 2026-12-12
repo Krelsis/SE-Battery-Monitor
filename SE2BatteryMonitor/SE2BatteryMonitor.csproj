@@ -21,13 +21,12 @@
     <PathMap>$(MSBuildProjectDirectory)=/_/$(MSBuildProjectName)</PathMap>
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
 
-    <!-- Game2 folder of the retail Steam install (contains SpaceEngineers2.exe and the game DLLs).
-         No path is stored in this file, so the project builds on any machine: this machine's path
-         is remembered in Game2Dir.local.props (git-ignored). When that file is missing or stale,
-         tools\find-game.ps1 finds the game through Steam and rewrites it. -->
+    <!-- Game2 folder of the Space Engineers 2 Playtest Steam install (contains SpaceEngineers2.exe
+         and the game DLLs). The machine-specific path is remembered in the ignored
+         PlaytestGame2Dir.local.props file; tools\find-game.ps1 resolves it if needed. -->
   </PropertyGroup>
 
-  <Import Project="Game2Dir.local.props" Condition="'$(Game2Dir)' == '' and Exists('Game2Dir.local.props')" />
+  <Import Project="PlaytestGame2Dir.local.props" Condition="'$(Game2Dir)' == '' and Exists('PlaytestGame2Dir.local.props')" />
 
   <PropertyGroup>
     <Game2Dir Condition="'$(Game2Dir)' != '' and !Exists('$(Game2Dir)\SpaceEngineers2.exe') and Exists('$(Game2Dir)\Game2\SpaceEngineers2.exe')">$(Game2Dir)\Game2</Game2Dir>
@@ -44,13 +43,13 @@
       <_FoundGame2Dir Condition="$(_FindGameOutput.Contains('|'))">$(_FindGameOutput.Split('|')[1])</_FoundGame2Dir>
     </PropertyGroup>
     <Error Condition="'$(_FoundGame2Dir)' == '' or !Exists('$(_FoundGame2Dir)\Game2.Simulation.dll')"
-           Text="Space Engineers 2 (Steam) not found: $(_FindGameOutput)" />
+           Text="Space Engineers 2 Playtest (Steam) not found: $(_FindGameOutput)" />
     <PropertyGroup>
       <Game2Dir>$(_FoundGame2Dir)</Game2Dir>
     </PropertyGroup>
-    <WriteLinesToFile File="$(MSBuildThisFileDirectory)Game2Dir.local.props" Overwrite="true"
+    <WriteLinesToFile File="$(MSBuildThisFileDirectory)PlaytestGame2Dir.local.props" Overwrite="true"
                       Lines="&lt;Project&gt;&lt;PropertyGroup&gt;&lt;Game2Dir&gt;$(Game2Dir)&lt;/Game2Dir&gt;&lt;/PropertyGroup&gt;&lt;/Project&gt;" />
-    <Message Importance="high" Text="Space Engineers 2 found at $(Game2Dir) (saved to Game2Dir.local.props)" />
+    <Message Importance="high" Text="Space Engineers 2 Playtest found at $(Game2Dir) (saved to PlaytestGame2Dir.local.props)" />
     <ItemGroup>
       <Reference Remove="@(GameRef)" />
       <Reference Include="@(GameRef)">
@@ -71,7 +70,7 @@
   <!-- Game assemblies: referenced in place, never copied (Private=false). Add more as needed;
        unused references cost nothing. -->
   <ItemGroup>
-    <GameRef Include="VRage.Library;VRage.DCS;VRage.Core;VRage.Core.Game;VRage.Game;VRage.Game.Client;VRage.Physics;VRage.Render;VRage.Multiplayer;VRage.Input;VRage.Voxels;VRage.UI;VRage.UI.Shared;Game2.Simulation;Game2.Game;Game2.Client;Avalonia.Base;Avalonia.Controls" />
+    <GameRef Include="VRage.Library;VRage.DCS;VRage.Core;VRage.Core.Game;VRage.Game;VRage.Game.Client;VRage.Physics;VRage.Render;VRage.Multiplayer;VRage.Input;VRage.Voxels;VRage.UI;VRage.UI.Shared;Game2.Simulation;Game2.Game;Game2.Client;Avalonia.Base;Avalonia.Controls;System.Text.Json;System.Text.Encodings.Web" />
     <Reference Include="@(GameRef)">
       <HintPath>$(Game2Dir)\%(Identity).dll</HintPath>
       <Private>false</Private>

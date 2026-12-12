@@ -6,7 +6,7 @@ and writes summaries to tagged LCD surfaces.
 
 ## Requirements
 
-- Space Engineers 2 (Steam). The plugin was built against game version `4.1.1.97`.
+- Space Engineers 2 Playtest (Steam, app ID `5568860`). This branch targets Playtest `4.2.0.1559`.
 - .NET 9 SDK to build from source.
 
 ## Build and run
@@ -14,16 +14,18 @@ and writes summaries to tagged LCD surfaces.
 From the repository root:
 
 ```powershell
-dotnet build .\SE2BatteryMonitor.sln -c Debug
+dotnet build .\SE2BatteryMonitor.sln -c Release
 .\SE2BatteryMonitor\run-game.ps1
 ```
 
-`run-game.ps1` builds, deploys a copy of the plugin, then launches the game. It stops if Space
-Engineers 2 is already running because the game locks the loaded plugin DLL. To build and deploy
-without launching, use `.\SE2BatteryMonitor\run-game.ps1 -NoLaunch`.
+On this branch, `run-game.ps1` builds against the Playtest assemblies, deploys a copy of the
+plugin, then launches **Space Engineers 2 Playtest**. It stops if the game is already running
+because the game locks the deployed plugin DLL. To build and deploy without launching, use
+`.\SE2BatteryMonitor\run-game.ps1 -NoLaunch`. Retail remains on the `SE2` branch.
 
-The script locates the Steam installation automatically. A shareable release package can be
-created with `.\SE2BatteryMonitor\package.ps1`.
+The script locates the Playtest Steam installation automatically and remembers its path separately
+from the retail install. A shareable Playtest release package can be created with
+`.\SE2BatteryMonitor\package.ps1`.
 
 ## Configuration and polling
 
@@ -91,7 +93,10 @@ grid names, or LCD surface names as noted below. Responsibility groups use
   other mods or battery types.
 - Grid scans and updates run on the game thread. The plugin logs scans that exceed its
   approximately 8 ms work budget. Test in a backed-up world before relying on automatic controls.
-- The plugin has been compile-validated, but not yet tested in a live game session.
+- Battery automation requires the plugin to run in the authoritative host or dedicated-server
+  process. Loading it only on a client joined to someone else's session cannot change server state.
+- The plugin has been compile-validated against the Playtest build, but not yet tested in a live
+  Playtest session.
 
 ## Future third-party battery integration (proposal only)
 

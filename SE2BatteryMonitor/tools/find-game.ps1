@@ -1,6 +1,6 @@
-# Finds the retail Steam install of Space Engineers 2 (Steam appid 1133870) and prints one line:
-#   Steam|<Game2 folder>|<Game2.Simulation.dll version>
-# Only the retail game installed through Steam is supported.
+# Finds the Steam install of Space Engineers 2 Playtest (Steam appid 5568860) and prints:
+#   Playtest|<Game2 folder>|<Game2.Simulation.dll version>
+# Only the Playtest branch installed through Steam is supported.
 #
 # First run: the Steam folder is discovered (Windows registry, then Steam's default install
 # folders) and remembered in %LOCALAPPDATA%\prototype-engineers\steam-path.txt, so later runs skip
@@ -16,7 +16,7 @@
 param([string]$SteamDir, [switch]$Rediscover, [switch]$First)
 $ErrorActionPreference = "SilentlyContinue"
 
-$SE2_APPID = "1133870"
+$SE2_APPID = "5568860"
 $configDir = Join-Path $env:LOCALAPPDATA "prototype-engineers"
 $configFile = Join-Path $configDir "steam-path.txt"
 
@@ -70,11 +70,11 @@ foreach ($vdfName in "steamapps\libraryfolders.vdf", "config\libraryfolders.vdf"
     }
 }
 
-# 3. The library whose app manifest says Space Engineers 2 is installed there.
+# 3. The library whose app manifest says Space Engineers 2 Playtest is installed there.
 foreach ($lib in $libraries | Select-Object -Unique) {
     $manifest = Join-Path $lib "steamapps\appmanifest_$SE2_APPID.acf"
     if (-not (Test-Path $manifest)) { continue }
-    $installDir = "SpaceEngineers2"
+    $installDir = "SpaceEngineers2Playtest"
     $m = [regex]::Match((Get-Content $manifest -Raw), '"installdir"\s+"([^"]+)"')
     if ($m.Success) { $installDir = $m.Groups[1].Value }
     $root = Join-Path $lib "steamapps\common\$installDir"
@@ -82,11 +82,11 @@ foreach ($lib in $libraries | Select-Object -Unique) {
         if ((Test-Path (Join-Path $dir "SpaceEngineers2.exe")) -and (Test-Path (Join-Path $dir "Game2.Simulation.dll"))) {
             $full = (Resolve-Path $dir).Path
             $ver = (Get-Item (Join-Path $full "Game2.Simulation.dll")).VersionInfo.FileVersion
-            Write-Output "Steam|$full|$ver"
+            Write-Output "Playtest|$full|$ver"
             exit 0
         }
     }
 }
 
-Write-Output "GAME NOT FOUND: Space Engineers 2 is not installed in any library of the Steam at $steamRoot. Install it from Steam (appid $SE2_APPID), or if Steam lives elsewhere run find-game.ps1 -SteamDir `"<folder containing steam.exe>`"."
+Write-Output "PLAYTEST NOT FOUND: Space Engineers 2 Playtest is not installed in any library of the Steam at $steamRoot. Install the Playtest from Steam (appid $SE2_APPID), or if Steam lives elsewhere run find-game.ps1 -SteamDir `"<folder containing steam.exe>`"."
 exit 1

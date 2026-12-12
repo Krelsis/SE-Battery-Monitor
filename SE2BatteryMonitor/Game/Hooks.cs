@@ -126,7 +126,7 @@ internal static class Hooks
         if (container is not null && IsElectricity(container))
         {
             var data = container.ResourceEntity.GetReadPtr<ResourceContainerComponent.ResourceContainerData>();
-            var definition = data.Definition.Value;
+            var definition = data.Definition;
             var flow = (double)container.CurrentChargeFlowRate;
             state.Batteries.Add(new BatteryDevice(
                 container,
