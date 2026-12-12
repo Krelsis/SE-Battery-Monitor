@@ -22,6 +22,7 @@ internal static class Hooks
     private const string AutoRechargeTag = "[AutoRecharge]";
     private const string AutoDischargeTag = "[AutoDischarge]";
     private const string ElectricityResourceName = "ResourceElectricity";
+    private const double KilojoulesPerKilowattHour = 3600;
     private const string BatteryNameSuffix = " [Status:";
     private static readonly Regex ConnectorRoleSuffixPattern = new(
         @"\s+\[(?:AutoRecharge|AutoDischarge)\]$",
@@ -132,8 +133,8 @@ internal static class Hooks
                 functional,
                 name,
                 BatteryMonitorLogic.ResponsibilityOf(name),
-                (double)container.CurrentChargeValue,
-                (double)container.MaxChargeValue,
+                (double)container.CurrentChargeValue / KilojoulesPerKilowattHour,
+                (double)container.MaxChargeValue / KilojoulesPerKilowattHour,
                 (double)definition.MaxChargingRate,
                 (double)definition.MaxDischargeRate,
                 flow));
