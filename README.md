@@ -68,14 +68,17 @@ grid names, or LCD surface names as noted below. Responsibility groups use
   forms accept a percentage after a colon, for example
   `[OffWhenTotalCapacityMoreThanEqualTo]:20`. `MoreThan` is strict; `MoreThanEqualTo` includes
   the boundary. The corresponding `OnWhen...` tags invert the action.
-- **Docking management:** Put `[AutoRecharge]` on the receiving connector and `[AutoDischarge]`
-  on the supplying connector. The grid-level tags remain supported as defaults for its
-  connectors; a connector's explicit role tag overrides the grid default. A connected pair must
-  have one of each role. The healthiest battery stays in Auto; the next-healthiest batteries
-  discharge as needed for connected receivers, and the remaining batteries charge when an
-  upstream supply is connected. Battery roles are recalculated each scan as charge levels change.
-  This supports a grid receiving power through one connector while supplying another grid through
-  a different connector.
+- **Docking management:** On each connector, enable **Use for parking** on the receiving side
+  (`[AutoRecharge]`) and leave it disabled on the supplying side (`[AutoDischarge]`). The plugin
+  appends the resulting role tag to the connector name. Grid-level `[AutoRecharge]` or
+  `[AutoDischarge]` tags remain available as overrides for all connectors on that grid; leave
+  them off a grid when its connectors need different roles. A connected pair must have one of
+  each role. The healthiest battery stays in Auto; the next-healthiest batteries discharge as
+  needed for connected receivers, and the remaining batteries charge when an upstream supply is
+  connected. Battery roles are recalculated each scan as charge levels change. The plugin reads
+  the game's parking setting without changing it; that setting can still affect parking behavior.
+  On disconnect, batteries on grids the plugin was managing are immediately returned to Auto,
+  followed by a fresh scan without waiting for the normal interval.
 - **Battery status names:** Monitored batteries receive a `[Status:NN%]` suffix that is
   refreshed during each scan. Add `[BatteryIgnore]` to stop monitoring and remove this suffix.
 

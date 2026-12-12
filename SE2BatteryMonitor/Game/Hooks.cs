@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using Keen.Game2.Simulation.Utils;
 using Keen.Game2.Simulation.WorldObjects.CubeBlocks;
@@ -22,6 +23,9 @@ internal static class Hooks
     private const string AutoDischargeTag = "[AutoDischarge]";
     private const string ElectricityResourceName = "ResourceElectricity";
     private const string BatteryNameSuffix = " [Status:";
+    private static readonly Regex ConnectorRoleSuffixPattern = new(
+        @"\s+\[(?:AutoRecharge|AutoDischarge)\]$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private static readonly string[] DisplayTags =
     {
         "[BatteryStatus]",
@@ -38,7 +42,10 @@ internal static class Hooks
     private static readonly Regex BatteryNameSuffixPattern = new(
         @"\s*\[(?:BatteryMonitorStatus|Status):[^\]]*\]|\s+\(\s*\d+(?:\.\d+)?%\s*\)$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly ConditionalWeakTable<object, object> ConnectorSignalSubscriptions = new();
+    private static readonly object ConnectorSignalSubscriptionMarker = new();
     private static readonly HashSet<string> InvalidThresholdWarnings = new(StringComparer.OrdinalIgnoreCase);
+    private static HashSet<CubeGridComponent> _previouslyAutomatedGrids = new();
     private static bool _slowScanWarning;
     private static bool _loggedAutomationCycleWarning;
     private static bool _loggedFirstScan;
@@ -80,6 +87,7 @@ internal static class Hooks
         ManageAutomaticBatteryModes(grids);
         UpdateThresholdDevices(grids);
         UpdateBatteryNames(grids);
+        UpdateConnectorNames(grids);
         UpdateLcdDisplays(grids);
 
         stopwatch.Stop();
@@ -133,7 +141,33 @@ internal static class Hooks
 
         var connector = entity.TryGet<ConnectorComponent>();
         if (connector is not null)
-            state.AddConnector(connector, name);
+        {
+            if (!ConnectorSignalSubscriptions.TryGetValue(entity, out _))
+            {
+                MechanicalBlockComponent.IsConnectedChangedSignal.Subscribe(
+                    entity,
+                    (changedEntity, isConnected) => Main.Run(() =>
+                    {
+                        try
+                        {
+                            if (!isConnected)
+                            {
+                                var block = changedEntity.TryGet<CubeBlockComponent>();
+                                if (block is not null)
+                                    RestoreManagedGridToAuto(block.Grid);
+                            }
+                        }
+                        finally
+                        {
+                            BatteryMonitorPlugin.RequestImmediateScan();
+                        }
+                    }));
+                ConnectorSignalSubscriptions.Add(entity, ConnectorSignalSubscriptionMarker);
+            }
+
+            var alignment = entity.TryGet<MechanicalBlockCounterpartAlignmentComponent>();
+            state.AddConnector(connector, functional, alignment?.UseForParking ?? false);
+        }
 
         var lcd = entity.TryGet<LcdMultiPanelComponent>();
         if (lcd is not null)
@@ -152,6 +186,35 @@ internal static class Hooks
         var resourceName = container.ResourceType.Name.ToString();
         return resourceName.Equals(ElectricityResourceName, StringComparison.OrdinalIgnoreCase)
             || resourceName.Equals("Electricity", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void RestoreManagedGridToAuto(CubeGridComponent grid)
+    {
+        if (!_previouslyAutomatedGrids.Contains(grid))
+            return;
+
+        var responsibility = BatteryMonitorLogic.ResponsibilityOf(grid.DisplayName.ToString());
+        grid.VisitAllBlocksWithComponent<CubeBlockComponent>(
+            block =>
+            {
+                var entity = block.Entity;
+                var functional = entity.TryGet<FunctionalBlockComponent>();
+                var name = functional?.DisplayName.ToString() ?? string.Empty;
+                if (BatteryMonitorLogic.HasTag(name, BatteryIgnoreTag)
+                    || !SameResponsibility(BatteryMonitorLogic.ResponsibilityOf(name), responsibility))
+                {
+                    return;
+                }
+
+                var container = entity.TryGet<ResourceContainerComponent>();
+                if (container is not null
+                    && IsElectricity(container)
+                    && container.Mode != ContainerMode.Auto)
+                {
+                    container.Mode = ContainerMode.Auto;
+                }
+            },
+            includeSubgrids: false);
     }
 
     private static void ResolveConnections(List<GridState> grids)
@@ -199,11 +262,20 @@ internal static class Hooks
 
     private static void ManageAutomaticBatteryModes(List<GridState> grids)
     {
+        var currentlyAutomatedGrids = new HashSet<CubeGridComponent>();
         foreach (var grid in GetBatteryModeUpdateOrder(grids))
         {
             grid.ChargeDemand = 0;
-            if (!grid.HasAutomationRole)
+            var hasActiveConnection = grid.UpstreamGrids.Count > 0 || grid.DownstreamGrids.Count > 0;
+            if (grid.DefaultAutomationRole == ConnectorAutomationRole.None
+                && !hasActiveConnection
+                && !_previouslyAutomatedGrids.Contains(grid.Grid))
+            {
                 continue;
+            }
+
+            if (hasActiveConnection)
+                currentlyAutomatedGrids.Add(grid.Grid);
 
             var batteries = grid.Batteries
                 .Where(battery => SameResponsibility(battery.Responsibility, grid.Responsibility))
@@ -228,6 +300,8 @@ internal static class Hooks
 
             grid.ChargeDemand = plan.ChargeDemand;
         }
+
+        _previouslyAutomatedGrids = currentlyAutomatedGrids;
     }
 
     private static List<GridState> GetBatteryModeUpdateOrder(List<GridState> grids)
@@ -357,6 +431,30 @@ internal static class Hooks
         }
     }
 
+    private static void UpdateConnectorNames(IEnumerable<GridState> grids)
+    {
+        foreach (var connector in grids.SelectMany(grid => grid.Connectors))
+        {
+            if (connector.Functional is null)
+                continue;
+
+            var rawName = connector.Functional.DisplayName.RawText ?? string.Empty;
+            var baseName = ConnectorRoleSuffixPattern.Replace(rawName, string.Empty).TrimEnd();
+            var roleTag = connector.Role switch
+            {
+                ConnectorAutomationRole.AutoRecharge => AutoRechargeTag,
+                ConnectorAutomationRole.AutoDischarge => AutoDischargeTag,
+                _ => string.Empty
+            };
+            if (roleTag.Length == 0)
+                continue;
+
+            var updatedName = $"{baseName} {roleTag}";
+            if (!string.Equals(rawName, updatedName, StringComparison.Ordinal))
+                connector.Functional.DisplayName = new LocalizableText(updatedName);
+        }
+    }
+
     private static void RemoveBatteryStatus(FunctionalBlockComponent? functional)
     {
         if (functional is null)
@@ -429,21 +527,23 @@ internal static class Hooks
             DefaultAutomationRole = AutomationRoleOf(Name);
         }
 
-        public void AddConnector(ConnectorComponent connector, string name)
+        public void AddConnector(
+            ConnectorComponent connector,
+            FunctionalBlockComponent? functional,
+            bool useForParking)
         {
-            var role = AutomationRoleOf(name);
-            Connectors.Add(new ConnectorDevice(
-                connector,
-                role == ConnectorAutomationRole.None ? DefaultAutomationRole : role));
+            var role = DefaultAutomationRole != ConnectorAutomationRole.None
+                ? DefaultAutomationRole
+                : useForParking
+                    ? ConnectorAutomationRole.AutoRecharge
+                    : ConnectorAutomationRole.AutoDischarge;
+            Connectors.Add(new ConnectorDevice(connector, functional, role));
         }
 
         public CubeGridComponent Grid { get; }
         public string Name { get; }
         public string Responsibility { get; }
         public ConnectorAutomationRole DefaultAutomationRole { get; }
-        public bool HasAutomationRole =>
-            DefaultAutomationRole != ConnectorAutomationRole.None
-            || Connectors.Any(connector => connector.Role != ConnectorAutomationRole.None);
         public double ChargeDemand { get; set; }
         public List<BatteryDevice> Batteries { get; } = new();
         public List<ConnectorDevice> Connectors { get; } = new();
@@ -470,7 +570,10 @@ internal static class Hooks
                 : default;
     }
 
-    private sealed record ConnectorDevice(ConnectorComponent Block, ConnectorAutomationRole Role);
+    private sealed record ConnectorDevice(
+        ConnectorComponent Block,
+        FunctionalBlockComponent? Functional,
+        ConnectorAutomationRole Role);
     private sealed class BatteryDevice
     {
         public BatteryDevice(

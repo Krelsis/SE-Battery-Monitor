@@ -41,13 +41,17 @@ is not available.
 - For threshold actions, add `[BatteryMonitor]` and one supported `[OnWhen...]` or
   `[OffWhen...]` threshold tag to a functional block. Numeric thresholds use a colon, for
   example `[OffWhenTotalCapacityMoreThanEqualTo]:20`.
-- Put `[AutoRecharge]` on a receiving connector and `[AutoDischarge]` on a supplying connector.
-  Grid-level tags remain as defaults for connectors unless that connector has its own role tag.
-  Connected pairs need one of each role. The healthiest battery stays in Auto, the next-healthiest
-  batteries discharge as needed, and remaining batteries charge when an upstream source is
-  connected. Roles are recalculated each scan, so batteries can change roles as their charge
-  levels change. This allows a grid to receive through one connector and supply another grid
-  through a different connector.
+- On each connector, enable **Use for parking** on the receiving side (`[AutoRecharge]`) and leave
+  it disabled on the supplying side (`[AutoDischarge]`). The plugin appends the resulting role tag
+  to the connector name. Grid-level `[AutoRecharge]` and `[AutoDischarge]` tags remain available
+  as overrides for all connectors on that grid; leave them off a grid whose connectors need
+  different roles. Connected pairs need one of each role. The healthiest battery stays in Auto,
+  the next-healthiest batteries discharge as needed, and remaining batteries charge when an
+  upstream source is connected. Roles are recalculated each scan, so batteries can change roles
+  as their charge levels change. The plugin reads the game's parking setting without changing it;
+  that setting can still affect parking behavior. On disconnect, batteries on grids the plugin
+  was managing are immediately returned to Auto, followed by a fresh scan without waiting for the
+  normal interval.
 - Monitored batteries show their charge as `[Status:NN%]` in their name. Ignoring a battery
   removes this status tag.
 

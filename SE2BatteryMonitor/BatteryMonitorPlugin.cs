@@ -22,6 +22,7 @@ namespace SE2BatteryMonitor;
 /// </summary>
 public class BatteryMonitorPlugin : IPlugin, IDisposable
 {
+    private static BatteryMonitorPlugin? _instance;
     private readonly Timer _timer;
     private readonly BatteryMonitorSettings _settings;
     private bool _installed;
@@ -35,10 +36,14 @@ public class BatteryMonitorPlugin : IPlugin, IDisposable
         // bind ports or touch game/Avalonia types here.
         Log.Init("BatteryMonitor");
         Log.Write("Plugin loaded.");
+        Interlocked.Exchange(ref _instance, this);
         var pluginDirectory = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? AppContext.BaseDirectory;
         _settings = new BatteryMonitorSettings(pluginDirectory);
         _timer = new Timer(_ => Pump(), null, TimeSpan.FromSeconds(2), Timeout.InfiniteTimeSpan);
     }
+
+    internal static void RequestImmediateScan() =>
+        Volatile.Read(ref _instance)?.QueueTick();
 
     private void Pump()
     {
@@ -58,19 +63,7 @@ public class BatteryMonitorPlugin : IPlugin, IDisposable
                     catch (Exception ex) { Log.Write($"Install failed: {ex}"); }
                 }
 
-                // Game state is only safe to touch on the engine thread: queue a 1 Hz tick there.
-                if (Interlocked.CompareExchange(ref _tickQueued, 1, 0) == 0)
-                {
-                    Singleton<VRageCore>.Instance.UpdateQueue.Enqueue(() =>
-                    {
-                        Interlocked.Exchange(ref _tickQueued, 0);
-                        if (_disposed)
-                            return;
-                        try { Sessions.Refresh(); }
-                        catch (Exception ex) { Log.Write($"Session refresh failed: {ex.Message}"); }
-                        global::SE2BatteryMonitor.Game.Hooks.Tick();
-                    });
-                }
+                QueueTick();
             }
         }
         catch (Exception ex)
@@ -88,9 +81,34 @@ public class BatteryMonitorPlugin : IPlugin, IDisposable
         }
     }
 
+    private void QueueTick()
+    {
+        if (_disposed || !VRageCore.HasValue || Interlocked.CompareExchange(ref _tickQueued, 1, 0) != 0)
+            return;
+
+        try
+        {
+            Singleton<VRageCore>.Instance.UpdateQueue.Enqueue(() =>
+            {
+                Interlocked.Exchange(ref _tickQueued, 0);
+                if (_disposed)
+                    return;
+                try { Sessions.Refresh(); }
+                catch (Exception ex) { Log.Write($"Session refresh failed: {ex.Message}"); }
+                global::SE2BatteryMonitor.Game.Hooks.Tick();
+            });
+        }
+        catch
+        {
+            Interlocked.Exchange(ref _tickQueued, 0);
+            throw;
+        }
+    }
+
     public void Dispose()
     {
         _disposed = true;
+        Interlocked.CompareExchange(ref _instance, null, this);
         _timer.Dispose();
         Log.Close();
     }
