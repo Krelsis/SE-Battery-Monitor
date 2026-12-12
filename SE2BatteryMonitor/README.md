@@ -19,22 +19,32 @@ The plugin creates `battery-monitor.json` beside its DLL:
 The interval is hot-reloaded; valid values range from 0.1 to 60 seconds. Battery status is
 refreshed each scan.
 
+Power and energy values automatically scale through SI units (for example `W`/`kW`/`MW` and
+`Wh`/`kWh`/`MWh`). Prefix and unit capitalization follows SI conventions. Charge and discharge
+estimates show at most two whole units, from seconds up through millennia. Month and year
+estimates use fixed 30-day months and 365-day years; smaller remainders after the second unit are
+omitted.
+
 ## Tags
 
 Place tags in grid names, block names, or LCD surface names; SE1 Programmable Block Custom Data
 is not available.
 
 - Add `[BatteryResponsibility]:[GroupName]` for a group; otherwise the group is `[Default]`.
-- Add `[BatteryIgnore]` to exclude a block or LCD surface.
-- Add one LCD tag (`[BatterySummary]`, `[BatteryChargeSummary]`, `[BatteryPower]`,
+- Add `[BatteryIgnore]` to exclude a block or LCD surface. Ignored batteries have any existing
+  battery status tag removed.
+- Add one LCD/cockpit output tag (`[BatterySummary]`, `[BatteryChargeSummary]`, `[BatteryPower]`,
   `[BatteryMaxPower]`, `[BatteryInput]`, `[BatteryMaxInput]`, `[BatteryOutput]`, or
-  `[BatteryMaxOutput]`) to an LCD or surface name. Append `:N` to target the zero-based surface
-  index.
+  `[BatteryMaxOutput]`) to the surface's **Display Name**. Every surface is checked independently;
+  for cockpit screens, select the surface in its controls and set its Display Name to include the
+  tag and its Content Mode to **Text and Image**. Do not append a `:N` surface index.
 - For threshold actions, add `[BatteryMonitor]` and one supported `[OnWhen...]` or
   `[OffWhen...]` threshold tag to a functional block. Numeric thresholds use a colon, for
   example `[OffWhenTotalCapacityMoreThanEqualTo]:20`.
 - Add `[AutoRecharge]` to the ship grid name and `[AutoDischarge]` to the base grid name for
   docking automation.
+- Monitored batteries show their charge as `[Status:NN%]` in their name. Ignoring a battery
+  removes this status tag.
 
 ## Scope and limits
 

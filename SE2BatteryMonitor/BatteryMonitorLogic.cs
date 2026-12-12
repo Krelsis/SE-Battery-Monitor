@@ -43,6 +43,20 @@ internal readonly record struct BatteryMetrics(
 internal static class BatteryMonitorLogic
 {
     private const string ResponsibilityTag = "[BatteryResponsibility]";
+    private static readonly string[] LargerUnitPrefixes = { "M", "G", "T", "P", "E", "Z", "Y", "R", "Q" };
+    private static readonly DurationUnit[] DurationUnits =
+    {
+        new("millennium", "millennia", TimeSpan.TicksPerDay * 365_000L),
+        new("century", "centuries", TimeSpan.TicksPerDay * 36_500L),
+        new("decade", "decades", TimeSpan.TicksPerDay * 3_650L),
+        new("year", "years", TimeSpan.TicksPerDay * 365L),
+        new("month", "months", TimeSpan.TicksPerDay * 30L),
+        new("week", "weeks", TimeSpan.TicksPerDay * 7L),
+        new("day", "days", TimeSpan.TicksPerDay),
+        new("hour", "hours", TimeSpan.TicksPerHour),
+        new("minute", "minutes", TimeSpan.TicksPerMinute),
+        new("second", "seconds", TimeSpan.TicksPerSecond)
+    };
     private static readonly Regex NumberAfterTag = new(
         @"^\s*:\s*([-+]?\d+(?:\.\d+)?)",
         RegexOptions.CultureInvariant | RegexOptions.Compiled);
@@ -167,21 +181,6 @@ internal static class BatteryMonitorLogic
             && double.IsFinite(value);
     }
 
-    public static bool TryGetScreenIndex(string text, string tag, out int index)
-    {
-        index = -1;
-        if (!TryGetNumberAfterTag(text, tag, out var value)
-            || value < 0
-            || value > int.MaxValue
-            || value != Math.Truncate(value))
-        {
-            return false;
-        }
-
-        index = (int)value;
-        return true;
-    }
-
     public static bool TryGetDesiredEnabledState(
         string name,
         BatteryMetrics metrics,
@@ -222,54 +221,59 @@ internal static class BatteryMonitorLogic
 
     public static string Summary(BatteryMetrics metrics, string responsibility)
     {
-        return string.Join(Environment.NewLine, new[]
-        {
-            "-------------------------------------------------------------",
-            $"Power Available: {Format(metrics.Stored)} kWh ({Format(metrics.StoragePercent)}%)",
-            $"Max Power: {Format(metrics.Capacity)} kWh",
-            "-------------------------------------------------------------",
-            $"Current Input: {Format(metrics.Input)} kW ({Format(metrics.InputPercent)}%)",
-            $"Max Input: {Format(metrics.MaxInput)} kW",
-            "-------------------------------------------------------------",
-            $"Current Output: {Format(metrics.Output)} kW ({Format(metrics.OutputPercent)}%)",
-            $"Max Output: {Format(metrics.MaxOutput)} kW",
-            "-------------------------------------------------------------",
-            $"Batteries: {metrics.BatteryCount} | Responsibility: {responsibility}",
-            "-------------------------------------------------------------"
-        });
+        return FormatSections(
+            new[]
+            {
+                $"Power Available: {FormatEnergy(metrics.Stored)} ({Format(metrics.StoragePercent)}%)",
+                $"Max Power: {FormatEnergy(metrics.Capacity)}"
+            },
+            new[]
+            {
+                $"Current Input: {FormatPower(metrics.Input)} ({Format(metrics.InputPercent)}%)",
+                $"Max Input: {FormatPower(metrics.MaxInput)}"
+            },
+            new[]
+            {
+                $"Current Output: {FormatPower(metrics.Output)} ({Format(metrics.OutputPercent)}%)",
+                $"Max Output: {FormatPower(metrics.MaxOutput)}"
+            },
+            new[]
+            {
+                $"Batteries: {metrics.BatteryCount} | Responsibility: {responsibility}"
+            });
     }
 
     public static string ChargeSummary(BatteryMetrics metrics)
     {
-        var chargePotential = PotentialMinutes(metrics.Capacity, metrics.MaxInput);
-        var dischargePotential = PotentialMinutes(metrics.Capacity, metrics.MaxOutput);
+        var chargePotential = PotentialDuration(metrics.Capacity, metrics.MaxInput);
+        var dischargePotential = PotentialDuration(metrics.Capacity, metrics.MaxOutput);
 
-        return string.Join(Environment.NewLine, new[]
-        {
-            "-------------------------------------------------------------",
-            $"Batteries in Auto Mode: {metrics.AutoCount}",
-            $"Batteries in Charge Mode: {metrics.ChargeCount}",
-            $"Batteries in Discharge Mode: {metrics.DischargeCount}",
-            "-------------------------------------------------------------",
-            ChargeStatus(metrics),
-            "-------------------------------------------------------------",
-            "Potential Throughput:",
-            $"Full Charge: {chargePotential}",
-            $"Full Discharge: {dischargePotential}",
-            "-------------------------------------------------------------"
-        });
+        return FormatSections(
+            new[]
+            {
+                $"Batteries in Auto Mode: {metrics.AutoCount}",
+                $"Batteries in Charge Mode: {metrics.ChargeCount}",
+                $"Batteries in Discharge Mode: {metrics.DischargeCount}"
+            },
+            new[] { ChargeStatus(metrics) },
+            new[]
+            {
+                "Potential Throughput:",
+                $"Full Charge: {chargePotential}",
+                $"Full Discharge: {dischargePotential}"
+            });
     }
 
     public static string DisplayValue(string tag, BatteryMetrics metrics, string responsibility)
     {
         return tag switch
         {
-            "[BatteryPower]" => $"Power Available: {Format(metrics.Stored)} kWh ({Format(metrics.StoragePercent)}%)",
-            "[BatteryMaxPower]" => $"Max Power: {Format(metrics.Capacity)} kWh",
-            "[BatteryInput]" => $"Current Input: {Format(metrics.Input)} kW ({Format(metrics.InputPercent)}%)",
-            "[BatteryMaxInput]" => $"Max Input: {Format(metrics.MaxInput)} kW",
-            "[BatteryOutput]" => $"Current Output: {Format(metrics.Output)} kW ({Format(metrics.OutputPercent)}%)",
-            "[BatteryMaxOutput]" => $"Max Output: {Format(metrics.MaxOutput)} kW",
+            "[BatteryPower]" => $"Power Available: {FormatEnergy(metrics.Stored)} ({Format(metrics.StoragePercent)}%)",
+            "[BatteryMaxPower]" => $"Max Power: {FormatEnergy(metrics.Capacity)}",
+            "[BatteryInput]" => $"Current Input: {FormatPower(metrics.Input)} ({Format(metrics.InputPercent)}%)",
+            "[BatteryMaxInput]" => $"Max Input: {FormatPower(metrics.MaxInput)}",
+            "[BatteryOutput]" => $"Current Output: {FormatPower(metrics.Output)} ({Format(metrics.OutputPercent)}%)",
+            "[BatteryMaxOutput]" => $"Max Output: {FormatPower(metrics.MaxOutput)}",
             "[BatterySummary]" or "[BatteryStatus]" => Summary(metrics, responsibility),
             "[BatteryChargeSummary]" or "[BatteryChargeStatus]" => ChargeSummary(metrics),
             _ => string.Empty
@@ -293,22 +297,91 @@ internal static class BatteryMonitorLogic
         if (!double.IsFinite(seconds) || seconds <= 0)
             return "Stable Charge";
 
-        var duration = TimeSpan.FromSeconds(Math.Min(seconds, TimeSpan.MaxValue.TotalSeconds));
-        var parts = new List<string>();
-        if (duration.Days > 0)
-            parts.Add($"{duration.Days} day{(duration.Days == 1 ? string.Empty : "s")}");
-        if (duration.Hours > 0)
-            parts.Add($"{duration.Hours} hour{(duration.Hours == 1 ? string.Empty : "s")}");
-        if (duration.Minutes > 0)
-            parts.Add($"{duration.Minutes} minute{(duration.Minutes == 1 ? string.Empty : "s")}");
-        if (parts.Count == 0)
-            parts.Add($"{Math.Max(1, duration.Seconds)} seconds");
-
-        return $"{(isCharging ? "Full Charge" : "Full Discharge")} in: {string.Join(" ", parts)}";
+        return $"{(isCharging ? "Full Charge" : "Full Discharge")} in: {FormatDuration(seconds)}";
     }
 
-    private static string PotentialMinutes(double capacity, double rate) =>
-        rate > 0 ? $"{Format(capacity / rate * 60)} mins @ {Format(rate)} kW" : "N/A";
+    private static string FormatDuration(double seconds)
+    {
+        var duration = TimeSpan.FromSeconds(Math.Min(Math.Max(seconds, 0), TimeSpan.MaxValue.TotalSeconds));
+        var remainingTicks = duration.Ticks;
+        var firstUnitIndex = -1;
+        var parts = new List<string>(2);
+
+        for (var index = 0; index < DurationUnits.Length; index++)
+        {
+            var unit = DurationUnits[index];
+            var count = remainingTicks / unit.Ticks;
+            if (count == 0)
+                continue;
+
+            parts.Add(FormatDurationUnit(count, unit));
+            remainingTicks %= unit.Ticks;
+            firstUnitIndex = index;
+            break;
+        }
+
+        if (firstUnitIndex < 0)
+            return seconds > 0 ? "1 second" : "0 seconds";
+
+        for (var index = firstUnitIndex + 1; index < DurationUnits.Length; index++)
+        {
+            var unit = DurationUnits[index];
+            var count = remainingTicks / unit.Ticks;
+            if (count == 0)
+                continue;
+
+            parts.Add(FormatDurationUnit(count, unit));
+            break;
+        }
+
+        return string.Join(" and ", parts);
+    }
+
+    private static string FormatDurationUnit(long count, DurationUnit unit) =>
+        $"{count} {(count == 1 ? unit.Singular : unit.Plural)}";
+
+    private static string PotentialDuration(double capacity, double rate)
+    {
+        if (rate <= 0)
+            return "N/A";
+
+        var seconds = capacity / rate * 3600;
+        if (!double.IsFinite(seconds) || seconds < 0)
+            return "N/A";
+
+        return $"{FormatDuration(seconds)} @ {FormatPower(rate)}";
+    }
+
+    private static string FormatSections(params string[][] sections) =>
+        string.Join("\n\n---\n\n", sections.Select(section => string.Join("  \n", section)));
+
+    private static string FormatEnergy(double kilowattHours) => FormatWithSiPrefix(kilowattHours, "Wh");
+
+    private static string FormatPower(double kilowatts) => FormatWithSiPrefix(kilowatts, "W");
+
+    private static string FormatWithSiPrefix(double kiloUnits, string unit)
+    {
+        var value = kiloUnits;
+        var prefix = "k";
+        if (Math.Abs(value) < 1)
+        {
+            value *= 1000;
+            prefix = string.Empty;
+        }
+        else
+        {
+            foreach (var largerPrefix in LargerUnitPrefixes)
+            {
+                if (Math.Round(Math.Abs(value), 2) < 1000)
+                    break;
+
+                value /= 1000;
+                prefix = largerPrefix;
+            }
+        }
+
+        return $"{Format(value)} {prefix}{unit}";
+    }
 
     private static string Format(double value) => value.ToString("0.##", CultureInfo.CurrentCulture);
 
@@ -318,6 +391,8 @@ internal static class BatteryMonitorLogic
         Input,
         Output
     }
+
+    private readonly record struct DurationUnit(string Singular, string Plural, long Ticks);
 
     private readonly record struct ThresholdRule(
         string Tag,

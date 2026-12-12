@@ -38,19 +38,30 @@ The plugin creates `battery-monitor.json` beside its DLL. The default scans once
 The value is hot-reloaded and must be between `0.1` and `60` seconds. Invalid values are logged;
 the last valid interval remains active.
 
+## Units
+
+Power and stored energy use SI prefixes selected for readability: `W`, `kW`, `MW`, `GW`, and
+higher for power; `Wh`, `kWh`, `MWh`, `GWh`, and higher for energy. Unit capitalization follows
+SI conventions (`k` lowercase, `W` uppercase, `h` lowercase). Charge and discharge estimates use
+seconds, minutes, hours, days, weeks, 30-day months, 365-day years, decades, centuries, and
+millennia. They show at most two whole units: the largest unit and the next smaller nonzero unit.
+Smaller remainders after the second unit are omitted.
+
 ## Tags
 
 SE2 plugins do not use the SE1 Programmable Block or its Custom Data. Put tags in block names,
 grid names, or LCD surface names as noted below. Responsibility groups use
 `[BatteryResponsibility]:[GroupName]`; ungrouped batteries and devices use `[Default]`.
 
-- **Ignore:** Add `[BatteryIgnore]` to a battery, device, LCD, or LCD surface name.
-- **LCD output:** Add one of `[BatteryPower]`, `[BatteryMaxPower]`, `[BatteryInput]`,
+- **Ignore:** Add `[BatteryIgnore]` to a battery, device, LCD, or LCD surface name. Ignored
+  batteries are excluded from monitoring and have any existing battery status tag removed.
+- **LCD and cockpit output:** Add one of `[BatteryPower]`, `[BatteryMaxPower]`, `[BatteryInput]`,
   `[BatteryMaxInput]`, `[BatteryOutput]`, `[BatteryMaxOutput]`, `[BatterySummary]`,
-  `[BatteryStatus]`, `[BatteryChargeSummary]`, or `[BatteryChargeStatus]` to the LCD block or
-  surface name. A tag on the surface name takes precedence. For a specific surface, append
-  `:N`, where `N` is zero-based (for example, `[BatterySummary]:0`). Without an index, output
-  goes to the first surface.
+  `[BatteryStatus]`, `[BatteryChargeSummary]`, or `[BatteryChargeStatus]` to the surface's
+  **Display Name**. Each surface is checked independently; only surfaces whose Display Name
+  contains a tag are updated. On cockpits, select the screen surface in its controls and put the
+  tag in that surface's Display Name; set its Content Mode to **Text and Image**. Do not append
+  a `:N` surface index.
 - **Threshold-controlled blocks:** Add `[BatteryMonitor]` and one threshold tag to a functional
   block's name. Optional responsibility tags select which battery group drives the threshold.
   Supported metrics are Capacity, Input, and Output. The `Full` forms switch at 98%; numeric
@@ -61,8 +72,8 @@ grid names, or LCD surface names as noted below. Responsibility groups use
   base grid name. The docked ship keeps its healthiest battery in Auto mode and charges the
   others. The base discharges enough batteries to support the ship's charging rate while
   reserving at least half of its batteries (rounded up) in Auto mode.
-- **Battery status names:** Battery names receive a `[BatteryMonitorStatus:NN%]` suffix that is
-  refreshed during each scan.
+- **Battery status names:** Monitored batteries receive a `[Status:NN%]` suffix that is
+  refreshed during each scan. Add `[BatteryIgnore]` to stop monitoring and remove this suffix.
 
 ## Scope and limitations
 

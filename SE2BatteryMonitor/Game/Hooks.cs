@@ -21,7 +21,7 @@ internal static class Hooks
     private const string AutoRechargeTag = "[AutoRecharge]";
     private const string AutoDischargeTag = "[AutoDischarge]";
     private const string ElectricityResourceName = "ResourceElectricity";
-    private const string BatteryNameSuffix = " [BatteryMonitorStatus:";
+    private const string BatteryNameSuffix = " [Status:";
     private static readonly string[] DisplayTags =
     {
         "[BatteryStatus]",
@@ -36,7 +36,7 @@ internal static class Hooks
         "[BatteryMaxOutput]"
     };
     private static readonly Regex BatteryNameSuffixPattern = new(
-        @"\s+\[BatteryMonitorStatus:[^\]]*\]$|\s+\(\s*\d+(?:\.\d+)?%\s*\)$",
+        @"\s*\[(?:BatteryMonitorStatus|Status):[^\]]*\]|\s+\(\s*\d+(?:\.\d+)?%\s*\)$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private static readonly HashSet<string> InvalidThresholdWarnings = new(StringComparer.OrdinalIgnoreCase);
     private static bool _slowScanWarning;
@@ -106,10 +106,14 @@ internal static class Hooks
         var entity = block.Entity;
         var functional = entity.TryGet<FunctionalBlockComponent>();
         var name = functional?.DisplayName.ToString() ?? string.Empty;
-        if (BatteryMonitorLogic.HasTag(name, BatteryIgnoreTag))
-            return;
-
         var container = entity.TryGet<ResourceContainerComponent>();
+        if (BatteryMonitorLogic.HasTag(name, BatteryIgnoreTag))
+        {
+            if (container is not null && IsElectricity(container))
+                RemoveBatteryStatus(functional);
+            return;
+        }
+
         if (container is not null && IsElectricity(container))
         {
             var data = container.ResourceEntity.GetReadPtr<ResourceContainerComponent.ResourceContainerData>();
@@ -263,7 +267,7 @@ internal static class Hooks
                 continue;
 
             var rawName = battery.Functional.DisplayName.RawText ?? string.Empty;
-            var baseName = BatteryNameSuffixPattern.Replace(rawName, string.Empty);
+            var baseName = BatteryNameSuffixPattern.Replace(rawName, string.Empty).TrimEnd();
             var percentage = battery.Capacity > 0
                 ? (battery.Stored / battery.Capacity * 100).ToString("0.##", CultureInfo.CurrentCulture)
                 : "0";
@@ -271,6 +275,17 @@ internal static class Hooks
             if (!string.Equals(rawName, updatedName, StringComparison.Ordinal))
                 battery.Functional.DisplayName = new LocalizableText(updatedName);
         }
+    }
+
+    private static void RemoveBatteryStatus(FunctionalBlockComponent? functional)
+    {
+        if (functional is null)
+            return;
+
+        var rawName = functional.DisplayName.RawText ?? string.Empty;
+        var updatedName = BatteryNameSuffixPattern.Replace(rawName, string.Empty).TrimEnd();
+        if (!string.Equals(rawName, updatedName, StringComparison.Ordinal))
+            functional.DisplayName = new LocalizableText(updatedName);
     }
 
     private static void UpdateLcdDisplays(IEnumerable<GridState> grids)
@@ -289,8 +304,8 @@ internal static class Hooks
                     if (BatteryMonitorLogic.HasTag(surfaceName, BatteryIgnoreTag))
                         continue;
 
-                    var displayTag = FindDisplayTag(surfaceName) ?? FindDisplayTag(display.BlockName);
-                    if (displayTag is null || !IsTargetSurface(surfaceName, display.BlockName, displayTag, surfaceIndex))
+                    var displayTag = FindDisplayTag(surfaceName);
+                    if (displayTag is null)
                         continue;
 
                     var responsibility = BatteryMonitorLogic.HasTag(surfaceName, "[BatteryResponsibility]")
@@ -307,15 +322,6 @@ internal static class Hooks
 
     private static string? FindDisplayTag(string name) =>
         DisplayTags.FirstOrDefault(tag => BatteryMonitorLogic.HasTag(name, tag));
-
-    private static bool IsTargetSurface(string surfaceName, string blockName, string tag, int surfaceIndex)
-    {
-        if (BatteryMonitorLogic.TryGetScreenIndex(surfaceName, tag, out var surfaceTarget))
-            return surfaceTarget == surfaceIndex;
-        if (BatteryMonitorLogic.TryGetScreenIndex(blockName, tag, out var blockTarget))
-            return blockTarget == surfaceIndex;
-        return surfaceIndex == 0;
-    }
 
     private static void SetBatteryMode(BatteryDevice battery, ContainerMode mode)
     {
