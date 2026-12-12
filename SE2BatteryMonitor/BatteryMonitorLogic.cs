@@ -20,6 +20,8 @@ internal readonly record struct BatteryReading(
     double MaxOutput,
     BatteryChargeMode Mode);
 
+internal readonly record struct BatteryModePlan(BatteryChargeMode[] Modes, double ChargeDemand);
+
 internal readonly record struct BatteryMetrics(
     double Stored,
     double Capacity,
@@ -82,6 +84,53 @@ internal static class BatteryMonitorLogic
         new("[OnWhenTotalOutputMoreThanEqualTo]", Metric.Output, true, null, true),
         new("[OnWhenTotalOutputMoreThan]", Metric.Output, true, null, false)
     };
+
+    public static BatteryModePlan PlanBatteryModes(
+        IReadOnlyList<BatteryReading> batteries,
+        double requiredDischargePower,
+        bool allowCharging)
+    {
+        var modes = Enumerable.Repeat(BatteryChargeMode.Auto, batteries.Count).ToArray();
+        if (batteries.Count == 0)
+            return new BatteryModePlan(modes, 0);
+
+        var healthiestFirst = Enumerable.Range(0, batteries.Count)
+            .OrderByDescending(index => batteries[index].Capacity > 0
+                ? batteries[index].Stored / batteries[index].Capacity
+                : 0)
+            .ThenByDescending(index => batteries[index].Stored)
+            .ToArray();
+
+        var dischargePower = 0d;
+        for (var rank = 1; rank < healthiestFirst.Length && dischargePower < requiredDischargePower; rank++)
+        {
+            var batteryIndex = healthiestFirst[rank];
+            var battery = batteries[batteryIndex];
+            if (battery.Stored <= 0 || battery.MaxOutput <= 0)
+                continue;
+
+            modes[batteryIndex] = BatteryChargeMode.Discharge;
+            dischargePower += battery.MaxOutput;
+        }
+
+        var chargeDemand = 0d;
+        if (allowCharging)
+        {
+            foreach (var batteryIndex in healthiestFirst
+                .Skip(1)
+                .Where(index => modes[index] != BatteryChargeMode.Discharge)
+                .OrderBy(index => batteries[index].Capacity > 0
+                    ? batteries[index].Stored / batteries[index].Capacity
+                    : 0)
+                .ThenBy(index => batteries[index].Stored))
+            {
+                modes[batteryIndex] = BatteryChargeMode.Charge;
+                chargeDemand += Math.Max(batteries[batteryIndex].MaxInput, 0);
+            }
+        }
+
+        return new BatteryModePlan(modes, chargeDemand);
+    }
 
     public static BatteryMetrics Aggregate(IEnumerable<BatteryReading> batteries)
     {

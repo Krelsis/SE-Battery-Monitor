@@ -41,8 +41,13 @@ is not available.
 - For threshold actions, add `[BatteryMonitor]` and one supported `[OnWhen...]` or
   `[OffWhen...]` threshold tag to a functional block. Numeric thresholds use a colon, for
   example `[OffWhenTotalCapacityMoreThanEqualTo]:20`.
-- Add `[AutoRecharge]` to the ship grid name and `[AutoDischarge]` to the base grid name for
-  docking automation.
+- Put `[AutoRecharge]` on a receiving connector and `[AutoDischarge]` on a supplying connector.
+  Grid-level tags remain as defaults for connectors unless that connector has its own role tag.
+  Connected pairs need one of each role. The healthiest battery stays in Auto, the next-healthiest
+  batteries discharge as needed, and remaining batteries charge when an upstream source is
+  connected. Roles are recalculated each scan, so batteries can change roles as their charge
+  levels change. This allows a grid to receive through one connector and supply another grid
+  through a different connector.
 - Monitored batteries show their charge as `[Status:NN%]` in their name. Ignoring a battery
   removes this status tag.
 

@@ -68,10 +68,14 @@ grid names, or LCD surface names as noted below. Responsibility groups use
   forms accept a percentage after a colon, for example
   `[OffWhenTotalCapacityMoreThanEqualTo]:20`. `MoreThan` is strict; `MoreThanEqualTo` includes
   the boundary. The corresponding `OnWhen...` tags invert the action.
-- **Docking management:** Add `[AutoRecharge]` to a ship grid name and `[AutoDischarge]` to a
-  base grid name. The docked ship keeps its healthiest battery in Auto mode and charges the
-  others. The base discharges enough batteries to support the ship's charging rate while
-  reserving at least half of its batteries (rounded up) in Auto mode.
+- **Docking management:** Put `[AutoRecharge]` on the receiving connector and `[AutoDischarge]`
+  on the supplying connector. The grid-level tags remain supported as defaults for its
+  connectors; a connector's explicit role tag overrides the grid default. A connected pair must
+  have one of each role. The healthiest battery stays in Auto; the next-healthiest batteries
+  discharge as needed for connected receivers, and the remaining batteries charge when an
+  upstream supply is connected. Battery roles are recalculated each scan as charge levels change.
+  This supports a grid receiving power through one connector while supplying another grid through
+  a different connector.
 - **Battery status names:** Monitored batteries receive a `[Status:NN%]` suffix that is
   refreshed during each scan. Add `[BatteryIgnore]` to stop monitoring and remove this suffix.
 

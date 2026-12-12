@@ -40,6 +40,7 @@ internal static class Hooks
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private static readonly HashSet<string> InvalidThresholdWarnings = new(StringComparer.OrdinalIgnoreCase);
     private static bool _slowScanWarning;
+    private static bool _loggedAutomationCycleWarning;
     private static bool _loggedFirstScan;
 
     public static Feature Main = null!;
@@ -76,8 +77,7 @@ internal static class Hooks
         foreach (var grid in grids)
             grid.AggregateBatteries();
 
-        ManageAutomaticRecharge(grids);
-        ManageAutomaticDischarge(grids);
+        ManageAutomaticBatteryModes(grids);
         UpdateThresholdDevices(grids);
         UpdateBatteryNames(grids);
         UpdateLcdDisplays(grids);
@@ -133,7 +133,7 @@ internal static class Hooks
 
         var connector = entity.TryGet<ConnectorComponent>();
         if (connector is not null)
-            state.Connectors.Add(connector);
+            state.AddConnector(connector, name);
 
         var lcd = entity.TryGet<LcdMultiPanelComponent>();
         if (lcd is not null)
@@ -160,73 +160,153 @@ internal static class Hooks
         {
             foreach (var connector in state.Connectors)
             {
-                if (!connector.IsConnected || connector.ConnectedEntity is null)
+                if (!connector.Block.IsConnected || connector.Block.ConnectedEntity is null)
                     continue;
 
-                var connectedGrid = connector.GetConnectedRoot().TryGet<CubeGridComponent>();
+                var connectedConnector = connector.Block.GetConnectedComponent() as ConnectorComponent;
+                if (connectedConnector is null)
+                    continue;
+
+                var connectedGrid = connector.Block.GetConnectedRoot().TryGet<CubeGridComponent>();
                 if (connectedGrid is null || ReferenceEquals(connectedGrid, state.Grid))
                     continue;
 
                 var connectedState = grids.FirstOrDefault(candidate => ReferenceEquals(candidate.Grid, connectedGrid));
-                if (connectedState is not null && !state.ConnectedGrids.Contains(connectedState))
-                    state.ConnectedGrids.Add(connectedState);
+                var connectedPort = connectedState?.Connectors.FirstOrDefault(
+                    candidate => ReferenceEquals(candidate.Block, connectedConnector));
+                if (connectedState is null || connectedPort is null)
+                    continue;
+
+                if (connector.Role == ConnectorAutomationRole.AutoDischarge
+                    && connectedPort.Role == ConnectorAutomationRole.AutoRecharge)
+                {
+                    AddGridLink(state.DownstreamGrids, connectedState);
+                }
+                else if (connector.Role == ConnectorAutomationRole.AutoRecharge
+                    && connectedPort.Role == ConnectorAutomationRole.AutoDischarge)
+                {
+                    AddGridLink(state.UpstreamGrids, connectedState);
+                }
             }
         }
     }
 
-    private static void ManageAutomaticRecharge(List<GridState> grids)
+    private static void AddGridLink(List<GridState> links, GridState grid)
     {
-        foreach (var grid in grids)
+        if (!links.Contains(grid))
+            links.Add(grid);
+    }
+
+    private static void ManageAutomaticBatteryModes(List<GridState> grids)
+    {
+        foreach (var grid in GetBatteryModeUpdateOrder(grids))
         {
-            if (!grid.AutoRecharge)
-                continue;
-
-            var batteries = grid.Batteries
-                .Where(battery => SameResponsibility(battery.Responsibility, grid.Responsibility))
-                .OrderByDescending(battery => battery.Capacity > 0 ? battery.Stored / battery.Capacity : 0)
-                .ToList();
-            var connected = grid.ConnectedGrids.Count > 0;
-            var hasCapacity = grid.GetMetrics(grid.Responsibility).Stored < grid.GetMetrics(grid.Responsibility).Capacity;
-
             grid.ChargeDemand = 0;
+            if (!grid.HasAutomationRole)
+                continue;
+
+            var batteries = grid.Batteries
+                .Where(battery => SameResponsibility(battery.Responsibility, grid.Responsibility))
+                .ToList();
+            var metrics = grid.GetMetrics(grid.Responsibility);
+            var canRecharge = grid.UpstreamGrids.Count > 0 && metrics.Stored < metrics.Capacity;
+            var requiredPower = grid.DownstreamGrids.Sum(downstream => downstream.ChargeDemand);
+            var plan = BatteryMonitorLogic.PlanBatteryModes(
+                batteries.Select(battery => battery.ToReading()).ToArray(),
+                requiredPower,
+                canRecharge);
+
             for (var index = 0; index < batteries.Count; index++)
             {
-                var mode = connected && hasCapacity && index > 0
-                    ? ContainerMode.Charge
-                    : ContainerMode.Auto;
-                SetBatteryMode(batteries[index], mode);
-                if (mode == ContainerMode.Charge)
-                    grid.ChargeDemand += batteries[index].MaxInput;
+                SetBatteryMode(batteries[index], plan.Modes[index] switch
+                {
+                    BatteryChargeMode.Charge => ContainerMode.Charge,
+                    BatteryChargeMode.Discharge => ContainerMode.Discharge,
+                    _ => ContainerMode.Auto
+                });
             }
+
+            grid.ChargeDemand = plan.ChargeDemand;
         }
     }
 
-    private static void ManageAutomaticDischarge(List<GridState> grids)
+    private static List<GridState> GetBatteryModeUpdateOrder(List<GridState> grids)
     {
+        var visited = new HashSet<GridState>();
+        var visiting = new HashSet<GridState>();
+        var path = new List<GridState>();
+        var cyclicLinks = new HashSet<(GridState Source, GridState Target)>();
+
+        void FindCyclicLinks(GridState grid)
+        {
+            visited.Add(grid);
+            visiting.Add(grid);
+            path.Add(grid);
+
+            foreach (var downstream in grid.DownstreamGrids)
+            {
+                if (visiting.Contains(downstream))
+                {
+                    var cycleStart = path.IndexOf(downstream);
+                    for (var index = cycleStart; index < path.Count - 1; index++)
+                        cyclicLinks.Add((path[index], path[index + 1]));
+                    cyclicLinks.Add((grid, downstream));
+                }
+                else if (!visited.Contains(downstream))
+                {
+                    FindCyclicLinks(downstream);
+                }
+            }
+
+            path.RemoveAt(path.Count - 1);
+            visiting.Remove(grid);
+        }
+
         foreach (var grid in grids)
         {
-            if (!grid.AutoDischarge || grid.AutoRecharge)
-                continue;
-
-            var requiredPower = grid.ConnectedGrids
-                .Where(connected => connected.AutoRecharge && !connected.AutoDischarge)
-                .Sum(connected => connected.ChargeDemand);
-            var batteries = grid.Batteries
-                .Where(battery => SameResponsibility(battery.Responsibility, grid.Responsibility))
-                .OrderByDescending(battery => battery.Stored)
-                .ToList();
-            var reserveLimit = batteries.Count / 2;
-            var providedPower = 0d;
-
-            for (var index = 0; index < batteries.Count; index++)
-            {
-                var shouldDischarge = index < reserveLimit && providedPower < requiredPower;
-                var mode = shouldDischarge ? ContainerMode.Discharge : ContainerMode.Auto;
-                SetBatteryMode(batteries[index], mode);
-                if (shouldDischarge)
-                    providedPower += batteries[index].MaxOutput;
-            }
+            if (!visited.Contains(grid))
+                FindCyclicLinks(grid);
         }
+
+        foreach (var (source, target) in cyclicLinks)
+        {
+            source.DownstreamGrids.Remove(target);
+            target.UpstreamGrids.Remove(source);
+        }
+
+        if (cyclicLinks.Count > 0 && !_loggedAutomationCycleWarning)
+        {
+            _loggedAutomationCycleWarning = true;
+            Log.Write("Battery automation connector roles form a cycle; cyclic links are ignored.");
+        }
+
+        var result = new List<GridState>(grids.Count);
+        visited.Clear();
+
+        void AddAfterDownstream(GridState grid)
+        {
+            if (!visited.Add(grid))
+                return;
+
+            foreach (var downstream in grid.DownstreamGrids)
+                AddAfterDownstream(downstream);
+
+            result.Add(grid);
+        }
+
+        foreach (var grid in grids)
+            AddAfterDownstream(grid);
+
+        return result;
+    }
+
+    private static ConnectorAutomationRole AutomationRoleOf(string name)
+    {
+        if (BatteryMonitorLogic.HasTag(name, AutoRechargeTag))
+            return ConnectorAutomationRole.AutoRecharge;
+        if (BatteryMonitorLogic.HasTag(name, AutoDischargeTag))
+            return ConnectorAutomationRole.AutoDischarge;
+        return ConnectorAutomationRole.None;
     }
 
     private static void UpdateThresholdDevices(IEnumerable<GridState> grids)
@@ -332,6 +412,13 @@ internal static class Hooks
     private static bool SameResponsibility(string first, string second) =>
         string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
 
+    private enum ConnectorAutomationRole
+    {
+        None,
+        AutoRecharge,
+        AutoDischarge
+    }
+
     private sealed class GridState
     {
         public GridState(CubeGridComponent grid)
@@ -339,19 +426,29 @@ internal static class Hooks
             Grid = grid;
             Name = grid.DisplayName.ToString();
             Responsibility = BatteryMonitorLogic.ResponsibilityOf(Name);
-            AutoRecharge = BatteryMonitorLogic.HasTag(Name, AutoRechargeTag);
-            AutoDischarge = BatteryMonitorLogic.HasTag(Name, AutoDischargeTag);
+            DefaultAutomationRole = AutomationRoleOf(Name);
+        }
+
+        public void AddConnector(ConnectorComponent connector, string name)
+        {
+            var role = AutomationRoleOf(name);
+            Connectors.Add(new ConnectorDevice(
+                connector,
+                role == ConnectorAutomationRole.None ? DefaultAutomationRole : role));
         }
 
         public CubeGridComponent Grid { get; }
         public string Name { get; }
         public string Responsibility { get; }
-        public bool AutoRecharge { get; }
-        public bool AutoDischarge { get; }
+        public ConnectorAutomationRole DefaultAutomationRole { get; }
+        public bool HasAutomationRole =>
+            DefaultAutomationRole != ConnectorAutomationRole.None
+            || Connectors.Any(connector => connector.Role != ConnectorAutomationRole.None);
         public double ChargeDemand { get; set; }
         public List<BatteryDevice> Batteries { get; } = new();
-        public List<ConnectorComponent> Connectors { get; } = new();
-        public List<GridState> ConnectedGrids { get; } = new();
+        public List<ConnectorDevice> Connectors { get; } = new();
+        public List<GridState> UpstreamGrids { get; } = new();
+        public List<GridState> DownstreamGrids { get; } = new();
         public List<PowerableDevice> PowerableBlocks { get; } = new();
         public List<DisplayDevice> Displays { get; } = new();
         private Dictionary<string, BatteryMetrics> MetricsByResponsibility { get; set; } =
@@ -373,6 +470,7 @@ internal static class Hooks
                 : default;
     }
 
+    private sealed record ConnectorDevice(ConnectorComponent Block, ConnectorAutomationRole Role);
     private sealed class BatteryDevice
     {
         public BatteryDevice(
