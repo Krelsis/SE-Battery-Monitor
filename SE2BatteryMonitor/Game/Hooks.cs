@@ -357,6 +357,7 @@ internal static class Hooks
                 batteries.Select(battery => battery.ToReading()).ToArray(),
                 requiredPower,
                 canRecharge);
+            var chargeDemand = 0d;
 
             for (var index = 0; index < batteries.Count; index++)
             {
@@ -367,6 +368,14 @@ internal static class Hooks
                     BatteryChargeMode.Discharge => ContainerMode.Discharge,
                     _ => ContainerMode.Auto
                 };
+                if (mode == ContainerMode.Charge
+                    && battery.Container.Mode != ContainerMode.Charge
+                    && battery.Flow < 0)
+                {
+                    // Playtest can zero stored charge if Charge is enabled while the previous flow is discharging.
+                    mode = ContainerMode.Auto;
+                }
+
                 if (NewlyDiscoveredBatteries.Contains(battery.Container))
                 {
                     Log.Write(
@@ -375,9 +384,11 @@ internal static class Hooks
                         + $"role={grid.DefaultAutomationRole}, responsibility={battery.Responsibility}.");
                 }
                 SetBatteryMode(battery, mode);
+                if (mode == ContainerMode.Charge)
+                    chargeDemand += Math.Max(battery.MaxInput, 0);
             }
 
-            grid.ChargeDemand = plan.ChargeDemand;
+            grid.ChargeDemand = chargeDemand;
         }
 
         NewlyDiscoveredBatteries.Clear();
@@ -721,7 +732,7 @@ internal static class Hooks
         public double Capacity { get; }
         public double MaxInput { get; }
         public double MaxOutput { get; }
-        private double Flow { get; }
+        public double Flow { get; }
 
         public BatteryReading ToReading() => new(
             Responsibility,
