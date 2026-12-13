@@ -18,31 +18,59 @@ internal static class Sessions
 {
     public static Session? Client { get; private set; }
     public static Session? Server { get; private set; }
+    private static bool _loggedAmbiguousServerCandidate;
 
     public static void Refresh()
     {
         Session? server = null, client = null;
         Session? unmarkedServerCandidate = null;
+        Session? existingServerCandidate = null;
         var unmarkedServerCandidateCount = 0;
+        var worldSessionCount = 0;
+        var clientSessionCount = 0;
+        var hostSessionCount = 0;
+        var dedicatedServerSessionCount = 0;
+        var missingOwnedSessionCount = 0;
+        var unloadingSessionCount = 0;
         Entity? engine = Singleton<VRageCore>.Instance.Engine;
-        if (engine?.Scene?.UserObject is GameCoreScene coreScene)
+        object? sceneUserObject = engine?.Scene?.UserObject;
+        var coreScene = sceneUserObject as GameCoreScene;
+        if (coreScene is not null)
         {
             foreach (Entity entity in coreScene.Entities)
             {
                 var worldSession = entity.TryGet<WorldSessionComponent>();
                 if (worldSession is null)
                     continue;
+                worldSessionCount++;
 
-                var session = worldSession.OwnedSession;
-                if (session.IsUnloading)
+                Session? session = worldSession.OwnedSession;
+                if (session is null)
+                {
+                    missingOwnedSessionCount++;
                     continue;
+                }
+                if (session.IsUnloading)
+                {
+                    unloadingSessionCount++;
+                    continue;
+                }
 
                 var isClient = entity.TryGet<GameSessionClientComponent>() is not null;
                 if (isClient)
+                {
                     client = session;
+                    clientSessionCount++;
+                }
 
-                if (entity.TryGet<GameSessionHostComponent>() is not null
-                    || entity.TryGet<GameSessionDedicatedServerComponent>() is not null)
+                var isHost = entity.TryGet<GameSessionHostComponent>() is not null;
+                var isDedicatedServer = entity.TryGet<GameSessionDedicatedServerComponent>() is not null;
+                if (isHost)
+                    hostSessionCount++;
+                if (isDedicatedServer)
+                    dedicatedServerSessionCount++;
+
+                if (isHost || isDedicatedServer)
                 {
                     server = session;
                 }
@@ -50,17 +78,48 @@ internal static class Sessions
                 {
                     unmarkedServerCandidate = session;
                     unmarkedServerCandidateCount++;
+                    if (ReferenceEquals(session, Server))
+                        existingServerCandidate = session;
                 }
             }
 
             if (server is null && unmarkedServerCandidateCount == 1)
+            {
                 server = unmarkedServerCandidate;
+                _loggedAmbiguousServerCandidate = false;
+            }
+            else if (server is null
+                && unmarkedServerCandidateCount > 1
+                && existingServerCandidate is not null)
+            {
+                server = existingServerCandidate;
+                if (!_loggedAmbiguousServerCandidate)
+                {
+                    Log.Write(
+                        $"Multiple unmarked server-session candidates ({unmarkedServerCandidateCount}); "
+                        + "retaining the previous valid server session.");
+                }
+                _loggedAmbiguousServerCandidate = true;
+            }
+            else
+            {
+                _loggedAmbiguousServerCandidate = false;
+            }
         }
 
         if (!ReferenceEquals(client, Client))
             Log.Write(client != null ? "Client session attached." : "Client session gone.");
         if (!ReferenceEquals(server, Server))
-            Log.Write(server != null ? "Server session attached." : "No server session (menu, or joined someone else's game).");
+        {
+            Log.Write(server != null
+                ? $"Server session attached. worldSessions={worldSessionCount}, clients={clientSessionCount}, "
+                    + $"hosts={hostSessionCount}, dedicated={dedicatedServerSessionCount}, unmarked={unmarkedServerCandidateCount}."
+                : $"No server session. worldSessions={worldSessionCount}, clients={clientSessionCount}, "
+                    + $"hosts={hostSessionCount}, dedicated={dedicatedServerSessionCount}, "
+                    + $"missingOwned={missingOwnedSessionCount}, unloading={unloadingSessionCount}, "
+                    + $"unmarked={unmarkedServerCandidateCount}, coreScene={coreScene is not null}, "
+                    + $"scene={sceneUserObject?.GetType().FullName ?? "<null>"}.");
+        }
         Client = client;
         Server = server;
     }

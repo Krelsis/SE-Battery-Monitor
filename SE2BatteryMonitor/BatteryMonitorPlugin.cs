@@ -36,6 +36,7 @@ public class BatteryMonitorPlugin : IPlugin, IDisposable
         // bind ports or touch game/Avalonia types here.
         Log.Init("BatteryMonitor");
         Log.Write("Plugin loaded.");
+        Log.Flush();
         Interlocked.Exchange(ref _instance, this);
         var pluginDirectory = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? AppContext.BaseDirectory;
         _settings = new BatteryMonitorSettings(pluginDirectory);
@@ -68,7 +69,7 @@ public class BatteryMonitorPlugin : IPlugin, IDisposable
         }
         catch (Exception ex)
         {
-            Log.Write($"Pump error: {ex.Message}");
+            Log.Write($"Pump error: {ex}");
         }
         finally
         {
@@ -94,8 +95,16 @@ public class BatteryMonitorPlugin : IPlugin, IDisposable
                 if (_disposed)
                     return;
                 try { Sessions.Refresh(); }
-                catch (Exception ex) { Log.Write($"Session refresh failed: {ex.Message}"); }
-                global::SE2BatteryMonitor.Game.Hooks.Tick();
+                catch (Exception ex)
+                {
+                    Log.Write($"Session refresh failed: {ex}");
+                    Log.Flush();
+                    return;
+                }
+
+                try { global::SE2BatteryMonitor.Game.Hooks.Tick(); }
+                catch (Exception ex) { Log.Write($"Battery scan failed: {ex}"); }
+                finally { Log.Flush(); }
             });
         }
         catch

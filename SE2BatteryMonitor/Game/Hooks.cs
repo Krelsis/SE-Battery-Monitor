@@ -45,11 +45,16 @@ internal static class Hooks
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private static readonly ConditionalWeakTable<object, object> ConnectorSignalSubscriptions = new();
     private static readonly object ConnectorSignalSubscriptionMarker = new();
+    private static readonly ConditionalWeakTable<object, object> SeenBlocks = new();
+    private static readonly object SeenBlockMarker = new();
     private static readonly HashSet<string> InvalidThresholdWarnings = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly HashSet<ResourceContainerComponent> NewlyDiscoveredBatteries = new();
     private static HashSet<CubeGridComponent> _previouslyAutomatedGrids = new();
     private static bool _slowScanWarning;
     private static bool _loggedAutomationCycleWarning;
     private static bool _loggedFirstScan;
+    private static bool _loggedInitialBlockDiagnostics;
+    private static bool _loggedLcdDiagnostics;
 
     public static Feature Main = null!;
 
@@ -89,6 +94,7 @@ internal static class Hooks
         UpdateThresholdDevices(grids);
         UpdateBatteryNames(grids);
         UpdateConnectorNames(grids);
+        LogInitialBlockDiagnostics(grids);
         UpdateLcdDisplays(grids);
 
         stopwatch.Stop();
@@ -110,20 +116,50 @@ internal static class Hooks
         }
     }
 
+    private static void LogInitialBlockDiagnostics(IReadOnlyCollection<GridState> grids)
+    {
+        if (_loggedInitialBlockDiagnostics)
+            return;
+
+        _loggedInitialBlockDiagnostics = true;
+        var batteries = grids.SelectMany(grid => grid.Batteries.Select(battery => (Grid: grid, Battery: battery)))
+            .Take(20)
+            .Select(item =>
+                $"battery grid='{item.Grid.Name}', name='{item.Battery.Functional?.DisplayName.ToString() ?? "<no functional block>"}', "
+                + $"responsibility={item.Battery.Responsibility}, mode={item.Battery.Container.Mode}, "
+                + $"linked={item.Grid.UpstreamGrids.Count > 0 || item.Grid.DownstreamGrids.Count > 0}, "
+                + $"roleOverride={item.Grid.DefaultAutomationRole}");
+        var connectors = grids.SelectMany(grid => grid.Connectors.Select(connector => (Grid: grid, Connector: connector)))
+            .Take(20)
+            .Select(item =>
+                $"connector grid='{item.Grid.Name}', name='{item.Connector.Functional?.DisplayName.ToString() ?? "<no functional block>"}', "
+                + $"role={item.Connector.Role}, linked={item.Grid.UpstreamGrids.Count > 0 || item.Grid.DownstreamGrids.Count > 0}");
+
+        Log.Write(
+            $"Initial block diagnostics: grids={grids.Count}, batteries={grids.Sum(grid => grid.Batteries.Count)}, "
+            + $"connectors={grids.Sum(grid => grid.Connectors.Count)}. "
+            + string.Join(" | ", batteries.Concat(connectors)));
+    }
+
     private static void CollectBlock(GridState state, CubeBlockComponent block)
     {
         var entity = block.Entity;
+        var newlyDiscovered = _loggedFirstScan && !SeenBlocks.TryGetValue(entity, out _);
+        SeenBlocks.GetValue(entity, _ => SeenBlockMarker);
         var functional = entity.TryGet<FunctionalBlockComponent>();
         var name = functional?.DisplayName.ToString() ?? string.Empty;
         var container = entity.TryGet<ResourceContainerComponent>();
         if (BatteryMonitorLogic.HasTag(name, BatteryIgnoreTag))
         {
+            if (newlyDiscovered)
+                Log.Write($"New block discovered on grid '{state.Name}': '{name}' is ignored by [BatteryIgnore].");
             if (container is not null && IsElectricity(container))
                 RemoveBatteryStatus(functional);
             return;
         }
 
-        if (container is not null && IsElectricity(container))
+        var isElectricityContainer = container is not null && IsElectricity(container);
+        if (container is not null && isElectricityContainer)
         {
             var data = container.ResourceEntity.GetReadPtr<ResourceContainerComponent.ResourceContainerData>();
             var definition = data.Definition;
@@ -138,9 +174,18 @@ internal static class Hooks
                 (double)definition.MaxChargingRate,
                 (double)definition.MaxDischargeRate,
                 flow));
+            if (newlyDiscovered)
+                NewlyDiscoveredBatteries.Add(container);
         }
 
         var connector = entity.TryGet<ConnectorComponent>();
+        var alignment = entity.TryGet<MechanicalBlockCounterpartAlignmentComponent>();
+        var useForParking = alignment?.UseForParking ?? false;
+        var connectorRole = state.DefaultAutomationRole != ConnectorAutomationRole.None
+            ? state.DefaultAutomationRole
+            : useForParking
+                ? ConnectorAutomationRole.AutoRecharge
+                : ConnectorAutomationRole.AutoDischarge;
         if (connector is not null)
         {
             if (!ConnectorSignalSubscriptions.TryGetValue(entity, out _))
@@ -166,13 +211,21 @@ internal static class Hooks
                 ConnectorSignalSubscriptions.Add(entity, ConnectorSignalSubscriptionMarker);
             }
 
-            var alignment = entity.TryGet<MechanicalBlockCounterpartAlignmentComponent>();
             state.AddConnector(connector, functional, alignment?.UseForParking ?? false);
         }
 
         var lcd = entity.TryGet<LcdMultiPanelComponent>();
         if (lcd is not null)
             state.Displays.Add(new DisplayDevice(lcd, functional, name));
+
+        if (newlyDiscovered)
+        {
+            Log.Write(
+                $"New block discovered on grid '{state.Name}': '{name}', functional={functional is not null}, "
+                + $"electricityContainer={isElectricityContainer}, resourceType={container?.ResourceType.Name.ToString() ?? "<none>"}, "
+                + $"connector={connector is not null}, useForParking={(alignment is null ? "<missing>" : useForParking.ToString())}, role={connectorRole}, "
+                + $"lcd={lcd is not null}, ignored={BatteryMonitorLogic.HasTag(name, BatteryIgnoreTag)}.");
+        }
 
         if (functional is null || container is not null || connector is not null)
             return;
@@ -268,10 +321,18 @@ internal static class Hooks
         {
             grid.ChargeDemand = 0;
             var hasActiveConnection = grid.UpstreamGrids.Count > 0 || grid.DownstreamGrids.Count > 0;
-            if (grid.DefaultAutomationRole == ConnectorAutomationRole.None
-                && !hasActiveConnection
-                && !_previouslyAutomatedGrids.Contains(grid.Grid))
+            var wasPreviouslyAutomated = _previouslyAutomatedGrids.Contains(grid.Grid);
+            var shouldManage = grid.DefaultAutomationRole != ConnectorAutomationRole.None
+                || hasActiveConnection
+                || wasPreviouslyAutomated;
+            if (!shouldManage)
             {
+                foreach (var battery in grid.Batteries.Where(battery => NewlyDiscoveredBatteries.Contains(battery.Container)))
+                {
+                    Log.Write(
+                        $"New battery '{battery.Name}' on grid '{grid.Name}' was detected but not mode-managed: "
+                        + "no recognized connector link, grid role override, or previous automation.");
+                }
                 continue;
             }
 
@@ -281,6 +342,14 @@ internal static class Hooks
             var batteries = grid.Batteries
                 .Where(battery => SameResponsibility(battery.Responsibility, grid.Responsibility))
                 .ToList();
+            foreach (var battery in grid.Batteries.Where(
+                battery => NewlyDiscoveredBatteries.Contains(battery.Container)
+                    && !SameResponsibility(battery.Responsibility, grid.Responsibility)))
+            {
+                Log.Write(
+                    $"New battery '{battery.Name}' on grid '{grid.Name}' was excluded from mode management: "
+                    + $"responsibility '{battery.Responsibility}' does not match grid responsibility '{grid.Responsibility}'.");
+            }
             var metrics = grid.GetMetrics(grid.Responsibility);
             var canRecharge = grid.UpstreamGrids.Count > 0 && metrics.Stored < metrics.Capacity;
             var requiredPower = grid.DownstreamGrids.Sum(downstream => downstream.ChargeDemand);
@@ -291,17 +360,27 @@ internal static class Hooks
 
             for (var index = 0; index < batteries.Count; index++)
             {
-                SetBatteryMode(batteries[index], plan.Modes[index] switch
+                var battery = batteries[index];
+                var mode = plan.Modes[index] switch
                 {
                     BatteryChargeMode.Charge => ContainerMode.Charge,
                     BatteryChargeMode.Discharge => ContainerMode.Discharge,
                     _ => ContainerMode.Auto
-                });
+                };
+                if (NewlyDiscoveredBatteries.Contains(battery.Container))
+                {
+                    Log.Write(
+                        $"New battery '{battery.Name}' on grid '{grid.Name}' was mode-managed: "
+                        + $"{battery.Container.Mode} -> {mode}, connected={hasActiveConnection}, "
+                        + $"role={grid.DefaultAutomationRole}, responsibility={battery.Responsibility}.");
+                }
+                SetBatteryMode(battery, mode);
             }
 
             grid.ChargeDemand = plan.ChargeDemand;
         }
 
+        NewlyDiscoveredBatteries.Clear();
         _previouslyAutomatedGrids = currentlyAutomatedGrids;
     }
 
@@ -469,33 +548,68 @@ internal static class Hooks
 
     private static void UpdateLcdDisplays(IEnumerable<GridState> grids)
     {
+        var displayCount = 0;
+        var surfaceCount = 0;
+        var taggedSurfaceCount = 0;
+        var textUpdateCount = 0;
+        var samples = new List<string>();
+
         foreach (var grid in grids)
         {
             foreach (var display in grid.Displays)
             {
+                displayCount++;
                 if (BatteryMonitorLogic.HasTag(display.BlockName, BatteryIgnoreTag))
                     continue;
 
-                var surfaceCount = display.Lcd.SurfaceCount;
-                for (var surfaceIndex = 0; surfaceIndex < surfaceCount; surfaceIndex++)
+                var displaySurfaceCount = display.Lcd.SurfaceCount;
+                for (var surfaceIndex = 0; surfaceIndex < displaySurfaceCount; surfaceIndex++)
                 {
+                    surfaceCount++;
                     var surfaceName = display.Lcd.GetSurfaceEffectiveDisplayName(surfaceIndex);
                     if (BatteryMonitorLogic.HasTag(surfaceName, BatteryIgnoreTag))
                         continue;
 
                     var displayTag = FindDisplayTag(surfaceName);
-                    if (displayTag is null)
-                        continue;
+                    var updated = false;
+                    var currentTextLength = 0;
+                    var newTextLength = 0;
+                    if (displayTag is not null)
+                    {
+                        taggedSurfaceCount++;
+                        var currentText = display.Lcd.GetSurfaceState(surfaceIndex).Text;
+                        currentTextLength = currentText?.Length ?? 0;
+                        var responsibility = BatteryMonitorLogic.HasTag(surfaceName, "[BatteryResponsibility]")
+                            ? BatteryMonitorLogic.ResponsibilityOf(surfaceName)
+                            : display.Responsibility;
+                        var metrics = grid.GetMetrics(responsibility);
+                        var text = BatteryMonitorLogic.DisplayValue(displayTag, metrics, responsibility);
+                        newTextLength = text.Length;
+                        if (!string.Equals(currentText, text, StringComparison.Ordinal))
+                        {
+                            display.Lcd.SetSurfaceText(surfaceIndex, text);
+                            textUpdateCount++;
+                            updated = true;
+                        }
+                    }
 
-                    var responsibility = BatteryMonitorLogic.HasTag(surfaceName, "[BatteryResponsibility]")
-                        ? BatteryMonitorLogic.ResponsibilityOf(surfaceName)
-                        : display.Responsibility;
-                    var metrics = grid.GetMetrics(responsibility);
-                    var text = BatteryMonitorLogic.DisplayValue(displayTag, metrics, responsibility);
-                    if (!string.Equals(display.Lcd.GetSurfaceState(surfaceIndex).Text, text, StringComparison.Ordinal))
-                        display.Lcd.SetSurfaceText(surfaceIndex, text);
+                    if (!_loggedLcdDiagnostics
+                        && samples.Count < 20
+                        && (displayTag is not null || samples.Count < 8))
+                    {
+                        samples.Add(
+                            $"{display.BlockName} surface {surfaceIndex}: '{surfaceName}', tag={displayTag ?? "<none>"}, textLength={currentTextLength}->{newTextLength}, wrote={updated}");
+                    }
                 }
             }
+        }
+
+        if (!_loggedLcdDiagnostics)
+        {
+            _loggedLcdDiagnostics = true;
+            Log.Write(
+                $"LCD diagnostics: displays={displayCount}, surfaces={surfaceCount}, tagged={taggedSurfaceCount}, textUpdates={textUpdateCount}. "
+                + string.Join(" | ", samples));
         }
     }
 
