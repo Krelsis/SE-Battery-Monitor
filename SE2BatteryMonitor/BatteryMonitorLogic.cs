@@ -84,6 +84,10 @@ internal static class BatteryMonitorLogic
         new("[OnWhenTotalOutputMoreThanEqualTo]", Metric.Output, true, null, true),
         new("[OnWhenTotalOutputMoreThan]", Metric.Output, true, null, false)
     };
+    private static readonly Dictionary<string, string> CanonicalTagNames = BuildCanonicalTagNames();
+    private static readonly Regex BracketedTag = new(
+        @"\[(?<name>[^]:]+)(?<value>:[^\]]*)?\]",
+        RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     public static BatteryModePlan PlanBatteryModes(
         IReadOnlyList<BatteryReading> batteries,
@@ -215,6 +219,47 @@ internal static class BatteryMonitorLogic
 
     public static bool HasTag(string text, string tag) =>
         text.Contains(tag, StringComparison.OrdinalIgnoreCase);
+
+    public static string NormalizeTagCasing(string text) =>
+        BracketedTag.Replace(text, match =>
+        {
+            var tagName = match.Groups["name"].Value;
+            if (!CanonicalTagNames.TryGetValue(tagName, out var canonicalName))
+                return match.Value;
+
+            return $"[{canonicalName}{match.Groups["value"].Value}]";
+        });
+
+    private static Dictionary<string, string> BuildCanonicalTagNames()
+    {
+        var knownTags = new[]
+        {
+            ResponsibilityTag,
+            "[BatteryIgnore]",
+            "[BatteryMonitor]",
+            "[AutoRecharge]",
+            "[AutoDischarge]",
+            "[BatteryMonitorStatus]",
+            "[Status]",
+            "[BatteryPower]",
+            "[BatteryMaxPower]",
+            "[BatteryInput]",
+            "[BatteryMaxInput]",
+            "[BatteryOutput]",
+            "[BatteryMaxOutput]",
+            "[BatterySummary]",
+            "[BatteryStatus]",
+            "[BatteryChargeSummary]",
+            "[BatteryChargeStatus]"
+        }.Concat(ThresholdRules.Select(rule => rule.Tag));
+
+        return knownTags
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(
+                tag => tag[1..^1],
+                tag => tag[1..^1],
+                StringComparer.OrdinalIgnoreCase);
+    }
 
     public static bool TryGetNumberAfterTag(string text, string tag, out double value)
     {

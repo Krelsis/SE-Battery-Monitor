@@ -29,7 +29,9 @@ omitted.
 ## Tags
 
 Place tags in grid names, block names, or LCD surface names; SE1 Programmable Block Custom Data
-is not available.
+is not available. Tags are detected case-insensitively and recognized tags are corrected to their
+documented TitleCase spelling in those names (for example, `[batteryignore]` becomes
+`[BatteryIgnore]`).
 
 - Add `[BatteryResponsibility]:[GroupName]` for a group; otherwise the group is `[Default]`.
 - Add `[BatteryIgnore]` to exclude a block or LCD surface. Ignored batteries have any existing
