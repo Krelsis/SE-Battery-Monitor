@@ -50,7 +50,9 @@ Smaller remainders after the second unit are omitted.
 ## Tags
 
 SE2 plugins do not use the SE1 Programmable Block or its Custom Data. Put tags in block names,
-grid names, or LCD surface names as noted below. Responsibility groups use
+grid names, or LCD surface names as noted below. Tags are detected case-insensitively and
+recognized tags are corrected to their documented TitleCase spelling in those names (for example,
+`[batteryignore]` becomes `[BatteryIgnore]`). Responsibility groups use
 `[BatteryResponsibility]:[GroupName]`; ungrouped batteries and devices use `[Default]`.
 
 - **Ignore:** Add `[BatteryIgnore]` to a battery, device, LCD, or LCD surface name. Ignored

@@ -114,7 +114,14 @@ internal static class Hooks
     {
         var entity = block.Entity;
         var functional = entity.TryGet<FunctionalBlockComponent>();
-        var name = functional?.DisplayName.ToString() ?? string.Empty;
+        var name = functional?.DisplayName.RawText ?? functional?.DisplayName.ToString() ?? string.Empty;
+        var normalizedName = BatteryMonitorLogic.NormalizeTagCasing(name);
+        if (functional is not null && !string.Equals(name, normalizedName, StringComparison.Ordinal))
+        {
+            functional.DisplayName = new LocalizableText(normalizedName);
+            name = normalizedName;
+        }
+
         var container = entity.TryGet<ResourceContainerComponent>();
         if (BatteryMonitorLogic.HasTag(name, BatteryIgnoreTag))
         {
@@ -480,6 +487,13 @@ internal static class Hooks
                 for (var surfaceIndex = 0; surfaceIndex < surfaceCount; surfaceIndex++)
                 {
                     var surfaceName = display.Lcd.GetSurfaceEffectiveDisplayName(surfaceIndex);
+                    var normalizedSurfaceName = BatteryMonitorLogic.NormalizeTagCasing(surfaceName);
+                    if (!string.Equals(surfaceName, normalizedSurfaceName, StringComparison.Ordinal))
+                    {
+                        display.Lcd.SetSurfaceDisplayName(surfaceIndex, normalizedSurfaceName);
+                        surfaceName = normalizedSurfaceName;
+                    }
+
                     if (BatteryMonitorLogic.HasTag(surfaceName, BatteryIgnoreTag))
                         continue;
 
@@ -523,7 +537,10 @@ internal static class Hooks
         public GridState(CubeGridComponent grid)
         {
             Grid = grid;
-            Name = grid.DisplayName.ToString();
+            var rawName = grid.DisplayName.RawText ?? grid.DisplayName.ToString();
+            Name = BatteryMonitorLogic.NormalizeTagCasing(rawName);
+            if (!string.Equals(rawName, Name, StringComparison.Ordinal))
+                grid.DisplayName = new LocalizableText(Name);
             Responsibility = BatteryMonitorLogic.ResponsibilityOf(Name);
             DefaultAutomationRole = AutomationRoleOf(Name);
         }
