@@ -43,13 +43,11 @@ internal static class Hooks
     private static readonly Regex BatteryNameSuffixPattern = new(
         @"\s*\[(?:BatteryMonitorStatus|Status):[^\]]*\]|\s+\(\s*\d+(?:\.\d+)?%\s*\)$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
-    private static readonly ConditionalWeakTable<object, object> ConnectorSignalSubscriptions = new();
+    private static ConditionalWeakTable<object, object> ConnectorSignalSubscriptions = new();
     private static readonly object ConnectorSignalSubscriptionMarker = new();
-    private static readonly ConditionalWeakTable<object, object> SeenBlocks = new();
-    private static readonly object SeenBlockMarker = new();
     private static readonly HashSet<string> InvalidThresholdWarnings = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly HashSet<ResourceContainerComponent> NewlyDiscoveredBatteries = new();
     private static HashSet<CubeGridComponent> _previouslyAutomatedGrids = new();
+    private static object? _scannedSession;
     private static bool _slowScanWarning;
     private static bool _loggedAutomationCycleWarning;
     private static bool _loggedFirstScan;
@@ -68,6 +66,14 @@ internal static class Hooks
     private static void Scan()
     {
         var session = Sessions.Server;
+        if (!ReferenceEquals(session, _scannedSession))
+        {
+            _scannedSession = session;
+            ResetSessionState();
+            if (session is not null)
+                Log.Write("Reset battery monitor state for the newly selected server session.");
+        }
+
         if (session is null)
             return;
 
@@ -116,6 +122,18 @@ internal static class Hooks
         }
     }
 
+    private static void ResetSessionState()
+    {
+        _previouslyAutomatedGrids = new HashSet<CubeGridComponent>();
+        ConnectorSignalSubscriptions = new ConditionalWeakTable<object, object>();
+        InvalidThresholdWarnings.Clear();
+        _slowScanWarning = false;
+        _loggedAutomationCycleWarning = false;
+        _loggedFirstScan = false;
+        _loggedInitialBlockDiagnostics = false;
+        _loggedLcdDiagnostics = false;
+    }
+
     private static void LogInitialBlockDiagnostics(IReadOnlyCollection<GridState> grids)
     {
         if (_loggedInitialBlockDiagnostics)
@@ -144,22 +162,17 @@ internal static class Hooks
     private static void CollectBlock(GridState state, CubeBlockComponent block)
     {
         var entity = block.Entity;
-        var newlyDiscovered = _loggedFirstScan && !SeenBlocks.TryGetValue(entity, out _);
-        SeenBlocks.GetValue(entity, _ => SeenBlockMarker);
         var functional = entity.TryGet<FunctionalBlockComponent>();
         var name = functional?.DisplayName.ToString() ?? string.Empty;
         var container = entity.TryGet<ResourceContainerComponent>();
         if (BatteryMonitorLogic.HasTag(name, BatteryIgnoreTag))
         {
-            if (newlyDiscovered)
-                Log.Write($"New block discovered on grid '{state.Name}': '{name}' is ignored by [BatteryIgnore].");
             if (container is not null && IsElectricity(container))
                 RemoveBatteryStatus(functional);
             return;
         }
 
-        var isElectricityContainer = container is not null && IsElectricity(container);
-        if (container is not null && isElectricityContainer)
+        if (container is not null && IsElectricity(container))
         {
             var data = container.ResourceEntity.GetReadPtr<ResourceContainerComponent.ResourceContainerData>();
             var definition = data.Definition;
@@ -174,18 +187,10 @@ internal static class Hooks
                 (double)definition.MaxChargingRate,
                 (double)definition.MaxDischargeRate,
                 flow));
-            if (newlyDiscovered)
-                NewlyDiscoveredBatteries.Add(container);
         }
 
         var connector = entity.TryGet<ConnectorComponent>();
         var alignment = entity.TryGet<MechanicalBlockCounterpartAlignmentComponent>();
-        var useForParking = alignment?.UseForParking ?? false;
-        var connectorRole = state.DefaultAutomationRole != ConnectorAutomationRole.None
-            ? state.DefaultAutomationRole
-            : useForParking
-                ? ConnectorAutomationRole.AutoRecharge
-                : ConnectorAutomationRole.AutoDischarge;
         if (connector is not null)
         {
             if (!ConnectorSignalSubscriptions.TryGetValue(entity, out _))
@@ -217,15 +222,6 @@ internal static class Hooks
         var lcd = entity.TryGet<LcdMultiPanelComponent>();
         if (lcd is not null)
             state.Displays.Add(new DisplayDevice(lcd, functional, name));
-
-        if (newlyDiscovered)
-        {
-            Log.Write(
-                $"New block discovered on grid '{state.Name}': '{name}', functional={functional is not null}, "
-                + $"electricityContainer={isElectricityContainer}, resourceType={container?.ResourceType.Name.ToString() ?? "<none>"}, "
-                + $"connector={connector is not null}, useForParking={(alignment is null ? "<missing>" : useForParking.ToString())}, role={connectorRole}, "
-                + $"lcd={lcd is not null}, ignored={BatteryMonitorLogic.HasTag(name, BatteryIgnoreTag)}.");
-        }
 
         if (functional is null || container is not null || connector is not null)
             return;
@@ -326,15 +322,7 @@ internal static class Hooks
                 || hasActiveConnection
                 || wasPreviouslyAutomated;
             if (!shouldManage)
-            {
-                foreach (var battery in grid.Batteries.Where(battery => NewlyDiscoveredBatteries.Contains(battery.Container)))
-                {
-                    Log.Write(
-                        $"New battery '{battery.Name}' on grid '{grid.Name}' was detected but not mode-managed: "
-                        + "no recognized connector link, grid role override, or previous automation.");
-                }
                 continue;
-            }
 
             if (hasActiveConnection)
                 currentlyAutomatedGrids.Add(grid.Grid);
@@ -342,14 +330,6 @@ internal static class Hooks
             var batteries = grid.Batteries
                 .Where(battery => SameResponsibility(battery.Responsibility, grid.Responsibility))
                 .ToList();
-            foreach (var battery in grid.Batteries.Where(
-                battery => NewlyDiscoveredBatteries.Contains(battery.Container)
-                    && !SameResponsibility(battery.Responsibility, grid.Responsibility)))
-            {
-                Log.Write(
-                    $"New battery '{battery.Name}' on grid '{grid.Name}' was excluded from mode management: "
-                    + $"responsibility '{battery.Responsibility}' does not match grid responsibility '{grid.Responsibility}'.");
-            }
             var metrics = grid.GetMetrics(grid.Responsibility);
             var canRecharge = grid.UpstreamGrids.Count > 0 && metrics.Stored < metrics.Capacity;
             var requiredPower = grid.DownstreamGrids.Sum(downstream => downstream.ChargeDemand);
@@ -376,13 +356,6 @@ internal static class Hooks
                     mode = ContainerMode.Auto;
                 }
 
-                if (NewlyDiscoveredBatteries.Contains(battery.Container))
-                {
-                    Log.Write(
-                        $"New battery '{battery.Name}' on grid '{grid.Name}' was mode-managed: "
-                        + $"{battery.Container.Mode} -> {mode}, connected={hasActiveConnection}, "
-                        + $"role={grid.DefaultAutomationRole}, responsibility={battery.Responsibility}.");
-                }
                 SetBatteryMode(battery, mode);
                 if (mode == ContainerMode.Charge)
                     chargeDemand += Math.Max(battery.MaxInput, 0);
@@ -391,7 +364,6 @@ internal static class Hooks
             grid.ChargeDemand = chargeDemand;
         }
 
-        NewlyDiscoveredBatteries.Clear();
         _previouslyAutomatedGrids = currentlyAutomatedGrids;
     }
 

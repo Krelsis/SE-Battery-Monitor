@@ -23,8 +23,11 @@ internal static class Sessions
     public static void Refresh()
     {
         Session? server = null, client = null;
+        Session? markedServer = null;
+        Session? namedServer = null;
         Session? unmarkedServerCandidate = null;
         Session? existingServerCandidate = null;
+        var namedServerCandidateCount = 0;
         var unmarkedServerCandidateCount = 0;
         var worldSessionCount = 0;
         var clientSessionCount = 0;
@@ -56,7 +59,9 @@ internal static class Sessions
                     continue;
                 }
 
-                var isClient = entity.TryGet<GameSessionClientComponent>() is not null;
+                string? sceneName = worldSession.Scene?.DebugName;
+                var isClient = entity.TryGet<GameSessionClientComponent>() is not null
+                    || string.Equals(sceneName, "Client", StringComparison.OrdinalIgnoreCase);
                 if (isClient)
                 {
                     client = session;
@@ -72,7 +77,12 @@ internal static class Sessions
 
                 if (isHost || isDedicatedServer)
                 {
-                    server = session;
+                    markedServer = session;
+                }
+                else if (string.Equals(sceneName, "Server", StringComparison.OrdinalIgnoreCase))
+                {
+                    namedServer = session;
+                    namedServerCandidateCount++;
                 }
                 else if (!isClient)
                 {
@@ -83,13 +93,33 @@ internal static class Sessions
                 }
             }
 
-            if (server is null && unmarkedServerCandidateCount == 1)
+            if (markedServer is not null)
+            {
+                server = markedServer;
+                _loggedAmbiguousServerCandidate = false;
+            }
+            else if (namedServerCandidateCount > 0)
+            {
+                // New save sessions are appended after the old scene while it unloads.
+                server = namedServer;
+                if (namedServerCandidateCount == 1)
+                {
+                    _loggedAmbiguousServerCandidate = false;
+                }
+                else if (!_loggedAmbiguousServerCandidate)
+                {
+                    Log.Write(
+                        $"Multiple server-scene sessions ({namedServerCandidateCount}); "
+                        + "selected the newest scene entry.");
+                    _loggedAmbiguousServerCandidate = true;
+                }
+            }
+            else if (unmarkedServerCandidateCount == 1)
             {
                 server = unmarkedServerCandidate;
                 _loggedAmbiguousServerCandidate = false;
             }
-            else if (server is null
-                && unmarkedServerCandidateCount > 1
+            else if (unmarkedServerCandidateCount > 1
                 && existingServerCandidate is not null)
             {
                 server = existingServerCandidate;
@@ -113,11 +143,12 @@ internal static class Sessions
         {
             Log.Write(server != null
                 ? $"Server session attached. worldSessions={worldSessionCount}, clients={clientSessionCount}, "
-                    + $"hosts={hostSessionCount}, dedicated={dedicatedServerSessionCount}, unmarked={unmarkedServerCandidateCount}."
+                    + $"hosts={hostSessionCount}, dedicated={dedicatedServerSessionCount}, "
+                    + $"serverScenes={namedServerCandidateCount}, unmarked={unmarkedServerCandidateCount}."
                 : $"No server session. worldSessions={worldSessionCount}, clients={clientSessionCount}, "
                     + $"hosts={hostSessionCount}, dedicated={dedicatedServerSessionCount}, "
                     + $"missingOwned={missingOwnedSessionCount}, unloading={unloadingSessionCount}, "
-                    + $"unmarked={unmarkedServerCandidateCount}, coreScene={coreScene is not null}, "
+                    + $"serverScenes={namedServerCandidateCount}, unmarked={unmarkedServerCandidateCount}, coreScene={coreScene is not null}, "
                     + $"scene={sceneUserObject?.GetType().FullName ?? "<null>"}.");
         }
         Client = client;
