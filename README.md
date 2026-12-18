@@ -74,8 +74,8 @@ recognized tags are corrected to their documented TitleCase spelling in those na
   the boundary. The corresponding `OnWhen...` tags invert the action.
 - **Docking management:** On each connector, enable **Use for parking** on the receiving side
   (`[AutoRecharge]`) and leave it disabled on the supplying side (`[AutoDischarge]`). The plugin
-  adds the resulting role tag to the connector name if absent, or updates existing role tags in
-  place when the role changes. Grid-level `[AutoRecharge]` or
+  adds the resulting role tag to the connector name if absent, updates it in place when the role
+  changes, and removes extra connector role tags. Grid-level `[AutoRecharge]` or
   `[AutoDischarge]` tags remain available as overrides for all connectors on that grid; leave
   them off a grid when its connectors need different roles. A connected pair must have one of
   each role. The healthiest battery stays in Auto; the next-healthiest batteries discharge as

@@ -45,8 +45,9 @@ documented TitleCase spelling in those names (for example, `[batteryignore]` bec
   `[OffWhen...]` threshold tag to a functional block. Numeric thresholds use a colon, for
   example `[OffWhenTotalCapacityMoreThanEqualTo]:20`.
 - On each connector, enable **Use for parking** on the receiving side (`[AutoRecharge]`) and leave
-  it disabled on the supplying side (`[AutoDischarge]`). The plugin adds the role tag if absent or
-  updates existing role tags in place when the role changes. Grid-level `[AutoRecharge]` and `[AutoDischarge]` tags remain available
+  it disabled on the supplying side (`[AutoDischarge]`). The plugin adds the role tag if absent,
+  updates it in place when the role changes, and removes extra connector role tags. Grid-level
+  `[AutoRecharge]` and `[AutoDischarge]` tags remain available
   as overrides for all connectors on that grid; leave them off a grid whose connectors need
   different roles. Connected pairs need one of each role. The healthiest battery stays in Auto,
   the next-healthiest batteries discharge as needed, and remaining batteries charge when an
