@@ -33,6 +33,8 @@
   against the correct game build.
 - Provide separate GitHub-Markdown-friendly release notes for retail and Playtest,
   summarizing user-visible changes and any relevant testing limitations.
+- Do not commit, push, publish, or create GitHub releases unless the user asks or approves.
+  Report branch and release status accurately.
 
 ## Local launcher deployment
 
@@ -45,4 +47,4 @@
   plugins, and the launcher scripts; do not return to the old root-level launchers.
 - The game can lock loaded DLLs. Do not stop a running game or overwrite its loaded plugin;
   wait for the user to close it. Verify deployed DLL hashes match the package and report
-  any pending deployment. Never commit or push without user approval.
+  any pending deployment.
