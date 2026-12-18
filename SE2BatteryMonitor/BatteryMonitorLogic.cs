@@ -223,10 +223,18 @@ internal static class BatteryMonitorLogic
     public static bool HasTag(string text, string tag) =>
         text.Contains(tag, StringComparison.OrdinalIgnoreCase);
 
-    public static string UpdateConnectorRoleTag(string name, string roleTag) =>
-        ConnectorRoleTag.IsMatch(name)
-            ? ConnectorRoleTag.Replace(name, roleTag)
-            : $"{name.TrimEnd()} {roleTag}";
+    public static string UpdateConnectorRoleTag(string name, string roleTag)
+    {
+        var found = false;
+        var updatedName = ConnectorRoleTag.Replace(name, match =>
+        {
+            if (found)
+                return string.Empty;
+            found = true;
+            return roleTag;
+        });
+        return found ? updatedName : $"{name.TrimEnd()} {roleTag}";
+    }
 
     public static string NormalizeTagCasing(string text) =>
         BracketedTag.Replace(text, match =>
