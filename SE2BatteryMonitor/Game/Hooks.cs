@@ -24,9 +24,6 @@ internal static class Hooks
     private const string ElectricityResourceName = "ResourceElectricity";
     private const double KilojoulesPerKilowattHour = 3600;
     private const string BatteryNameSuffix = " [Status:";
-    private static readonly Regex ConnectorRoleSuffixPattern = new(
-        @"\s+\[(?:AutoRecharge|AutoDischarge)\]$",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private static readonly string[] DisplayTags =
     {
         "[BatteryStatus]",
@@ -509,7 +506,6 @@ internal static class Hooks
                 continue;
 
             var rawName = connector.Functional.DisplayName.RawText ?? string.Empty;
-            var baseName = ConnectorRoleSuffixPattern.Replace(rawName, string.Empty).TrimEnd();
             var roleTag = connector.Role switch
             {
                 ConnectorAutomationRole.AutoRecharge => AutoRechargeTag,
@@ -519,7 +515,7 @@ internal static class Hooks
             if (roleTag.Length == 0)
                 continue;
 
-            var updatedName = $"{baseName} {roleTag}";
+            var updatedName = BatteryMonitorLogic.UpdateConnectorRoleTag(rawName, roleTag);
             if (!string.Equals(rawName, updatedName, StringComparison.Ordinal))
                 connector.Functional.DisplayName = new LocalizableText(updatedName);
         }
