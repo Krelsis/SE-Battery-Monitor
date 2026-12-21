@@ -3,9 +3,10 @@
 ## Project
 
 - For Space Engineers 2 plugin development, debugging, builds, and packaging, use Keen's
-  `prototype-engineers` skill when available. On this PC its source is at
-  `%USERPROFILE%\prototype-engineers-skill\prototype-engineers\SKILL.md`. If the skill is
-  unavailable, tell the user and follow the repository's existing guidance instead.
+  `prototype-engineers` skill. If it is not registered, read and follow
+  `%USERPROFILE%\prototype-engineers-skill\prototype-engineers\SKILL.md` as ordinary files,
+  using the Copilot guidance in `%USERPROFILE%\prototype-engineers-skill\setup\other-assistants.md`.
+  If the installed files are unavailable, tell the user and follow repository guidance instead.
   The skill targets retail, so use this repository's branch-specific Playtest setup and
   game APIs for Playtest work; do not assume the skill's retail instructions apply there.
 - This is a standalone Space Engineers 2 plugin, not an SE1 programmable-block script.
