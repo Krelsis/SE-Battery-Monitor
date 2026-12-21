@@ -15,7 +15,12 @@
   proposal; do not assume other battery mods exist.
 - `SE2` targets retail; `SE2-multiplayer-playtest` targets Playtest. Check the current
   branch, game API, and local changes before building, switching branches, or porting a fix.
-  The branches differ; do not blindly copy Playtest-specific game logic into retail.
+  Keep features and behavior in sync: apply new features, fixes, and tweaks to both branches,
+  adapting each to its game API unless the user specifies otherwise. The branches differ;
+  do not blindly copy Playtest-specific game logic into retail.
+- When switching branches during this workflow, commit the relevant changes locally rather than
+  stashing them. Ask for approval before committing if the user has not already authorized it;
+  preserve unrelated changes and do not switch until it is safe.
 - `SE2BatteryMonitor\BatteryMonitorLogic.cs` contains game-independent logic;
   `Game\Hooks.cs` interacts with the game. `BatteryMonitorPlugin.cs` schedules scans on
   the engine thread. `SE2Core` is shared vendored code with branch-specific adaptations.
@@ -38,8 +43,12 @@
   The script deletes its existing `dist\stage` and target ZIP, so check both paths first
   and preserve any existing files. Verify the archive contents, DLL, and `built-for.txt`
   against the correct game build.
-- Provide separate GitHub-Markdown-friendly release notes for retail and Playtest,
-  summarizing user-visible changes and any relevant testing limitations.
+- For the normal two-branch feature workflow, package both variants and deploy each matching
+  package to its launcher plugin folder as described below, unless the user specifies otherwise.
+  Verify the builds and deployment, then let the user test and confirm behavior in game.
+- Once the user confirms the changes work as intended, push both branches only if the user has
+  asked or approved the push. Provide separate release notes for retail and Playtest in
+  copyable GitHub Markdown code blocks, summarizing user-visible changes and testing limitations.
 - Do not commit, push, publish, or create GitHub releases unless the user asks or approves.
   Report branch and release status accurately.
 
@@ -48,7 +57,7 @@
 - On the owner's PC, the shared launcher root is
   `E:\Tools\Coding\SourceTree Clones\C#\Space Engineers`. Retail and Playtest use
   `retail\plugins\BatteryMonitor` and `multiplayer\plugins\BatteryMonitor` respectively.
-- When asked to update a launcher installation, update only the Battery Monitor files
+- When updating a launcher installation, update only the Battery Monitor files
   in the appropriate plugin folder from its matching package, including `built-for.txt`
   and dependencies if changed. Preserve `battery-monitor.json`, `config.ini`, other
   plugins, and the launcher scripts; do not return to the old root-level launchers.
