@@ -58,7 +58,7 @@
 ## Local launcher deployment
 
 - On the owner's PC, the shared launcher root is
-  `E:\Tools\Coding\SourceTree Clones\C#\Space Engineers`. Retail and Playtest use
+  `E:\Tools\Coding\SourceTree Clones\C#\Space Engineers\launch folders`. Retail and Playtest use
   `retail\plugins\BatteryMonitor` and `multiplayer\plugins\BatteryMonitor` respectively.
 - Before updating the normal multiplayer launcher plugin, ask whether the user wants a separate
   temporary test launcher first. If yes, create one with the existing multiplayer launcher and
